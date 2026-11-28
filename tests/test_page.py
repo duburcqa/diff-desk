@@ -6249,8 +6249,17 @@ def test_a_file_named_in_the_chat_is_read_whole_from_its_card(page, desk, tmp_pa
     # stand beside the chat's or at the end of the file.
     clipped = "(box) => box.scrollWidth > box.clientWidth + 1 || box.scrollHeight > box.clientHeight + 1"
     assert not any(box.evaluate(clipped) for box in (card.locator(".whole"), card.locator(".whole pre")))
-    # Folded again by the same press.
+    # Kept unfolded as a message said since draws the thread again.
+    later = desk.post("/chat", {"thread": opened["thread"], "text": "said since"}, agent=AGENT)
+    page.evaluate("() => loadNotes()")
+    page.locator(f".chat .msg[data-id='{later['id']}']").wait_for()
+    whole.wait_for()
+    assert whole.inner_text().strip() == script.read_text().strip()
+    # Folded again by the same press, and kept folded as the thread is drawn again.
     card.locator(".readall").click()
+    assert card.locator(".whole").count() == 0
+    page.evaluate("() => { chat.drawn = null; drawChat(); }")
+    page.wait_for_timeout(300)
     assert card.locator(".whole").count() == 0
     # A markdown file reads as it is laid out, to its last paragraph, in place of the first lines the card says of it.
     notes = tmp_path / "profiling.md"

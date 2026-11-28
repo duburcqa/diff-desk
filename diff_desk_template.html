@@ -3672,7 +3672,7 @@
           if (told.text) words.append(Object.assign(document.createElement("span"), { className: "text", textContent: told.text }));
           if (told.code) words.append(Object.assign(document.createElement("pre"), { className: "lines", textContent: told.code }));
           // A file of words or of code on disk unfolds in place, read whole without being saved.
-          if (!isWeb && IS_READ.test(link)) readAll(words, link);
+          if (!isWeb && IS_READ.test(link)) readAll(words, link, key);
           if (told.image) card.append(Object.assign(document.createElement("img"), { src: told.image, alt: "" }));
         });
       }
@@ -3752,11 +3752,15 @@
 
   // Which of the previews of each message is shown, by message, kept as the thread is drawn again.
   const previewPicked = new Map();
+  // Which files of each message are read whole under their card, by message and path, kept as the thread is drawn again
+  // for each message said in it.
+  const filesUnfolded = new Set();
 
   // The press that unfolds a file under its card, read from the desk as it stands and shown whole: markdown as it reads,
   // anything else as it is written, coloured where its kind is known. A second press folds it again.
   const READ_MOST = 1 << 20;
-  function readAll(words, path) {
+  function readAll(words, path, key) {
+    const held = `${key} ${path}`;
     // At the end of the line of its name, a chevron, as a message folds.
     const unfold = Object.assign(document.createElement("button"), { type: "button", className: "readall foldmsg" });
     unfold.innerHTML = `<svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.8 5 6.3l2.5-2.5"/></svg>`;
@@ -3771,6 +3775,7 @@
       const shown = words.querySelector(":scope > .whole");
       if (shown) {
         shown.remove();
+        filesUnfolded.delete(held);
         say(false);
         return;
       }
@@ -3797,8 +3802,10 @@
       }
       if (isCut) whole.append(Object.assign(document.createElement("small"), { textContent: `The first ${READ_MOST >> 10} kB of it, open it for the rest.` }));
       words.append(whole);
+      filesUnfolded.add(held);
       say(true);
     });
+    if (filesUnfolded.has(held)) unfold.click();
   }
 
   // Opens the chat on the thread a message was said in.
