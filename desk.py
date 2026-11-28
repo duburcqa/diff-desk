@@ -531,6 +531,15 @@ def chat(args):
         print(f"  [{number}] {thread[0]['title']} - {len(thread)} message(s), last by {who} {last['at']}")
 
 
+def written(words):
+    """The words of a message as given on the command line, or read whole from standard input when given as `-`.
+
+    Read from standard input, a message reaches the desk as written: a shell expands every `$` of an argument it reads
+    in double quotes, which takes the math of a message apart.
+    """
+    return sys.stdin.read().strip() if list(words) == ["-"] else " ".join(words)
+
+
 def change_message(args):
     """Reword, delete, pin, unpin or react to a message of the chat, as 'say' is asked to."""
     if args.react or args.unreact:
@@ -548,7 +557,7 @@ def change_message(args):
             "pinned" if args.pin else "unpinned",
         )
     elif args.edit is not None:
-        route, order, done = "/chat/edit", {"id": args.edit, "text": " ".join(args.words)}, "reworded"
+        route, order, done = "/chat/edit", {"id": args.edit, "text": written(args.words)}, "reworded"
     else:
         route, order, done = "/chat/drop", {"id": args.drop}, "deleted"
     outcome = ask(route, order)
@@ -577,7 +586,7 @@ def say(args):
     if args.report is not None:
         is_web = args.report.startswith(("http://", "https://"))
         order["report"] = args.report if is_web else str(pathlib.Path(args.report).resolve())
-    order["text"] = " ".join(words)
+    order["text"] = written(words)
     # Each file is kept on the desk first, as a box of the page keeps what is dropped into it, and the message then
     # carries what the desk calls it.
     order["images"] = []
@@ -661,7 +670,7 @@ def bind(args):
 
 
 def edit(args):
-    outcome = ask("/edit", {"seq": args.seq, "text": " ".join(args.text), "reply": args.reply})
+    outcome = ask("/edit", {"seq": args.seq, "text": written(args.text), "reply": args.reply})
     if outcome is None:
         sys.exit("nothing is serving")
     if not outcome.get("ok"):
@@ -711,7 +720,7 @@ def remark(args):
             "above": [row[3] for row in rows[max(0, top - 3) : top]],
             "below": [row[3] for row in rows[bottom + 1 : bottom + 4]],
         },
-        "text": " ".join(args.text),
+        "text": written(args.text),
         "images": [],
     }
     outcome = ask("/comments", {"comments": [note], "github": False})
@@ -721,7 +730,7 @@ def remark(args):
 
 
 def reply(args):
-    order = {"seq": args.seq, "text": " ".join(args.text), "whisper": args.whisper}
+    order = {"seq": args.seq, "text": written(args.text), "whisper": args.whisper}
     if args.on is not None:
         order["on"] = args.on
     outcome = ask("/reply", order)
@@ -856,7 +865,7 @@ job.set_defaults(run=bind)
 
 job = jobs.add_parser("edit", help="rewrite a comment or one of its replies, keeping what it said before")
 job.add_argument("seq", type=int)
-job.add_argument("text", nargs="+")
+job.add_argument("text", nargs="+", help="the new wording, or - to read it from standard input")
 job.add_argument(
     "--reply", type=int, default=None, help="rewrite this reply of the comment instead, by its place in the thread"
 )
@@ -865,13 +874,15 @@ job.set_defaults(run=edit)
 job = jobs.add_parser("remark", help="open a thread on lines of a review, as the agent's")
 job.add_argument("branch", help="the review, as its ref or its pull request (#3243)")
 job.add_argument("at", help="the lines, as path:line or path:line-endLine")
-job.add_argument("text", nargs="+", help="the remark, shown on the page")
+job.add_argument("text", nargs="+", help="the remark, shown on the page, or - to read it from standard input")
 job.add_argument("--old", action="store_true", help="stand on removed lines, numbered as they were")
 job.set_defaults(run=remark)
 
 job = jobs.add_parser("reply", help="answer a comment without closing it")
 job.add_argument("seq", type=int)
-job.add_argument("text", nargs="+", help="the reply, shown under the comment on the page")
+job.add_argument(
+    "text", nargs="+", help="the reply, shown under the comment on the page, or - to read it from standard input"
+)
 job.add_argument(
     "--whisper", action="store_true", help="leave it as a whisper, which stays on this desk whatever is sent"
 )
@@ -896,7 +907,8 @@ job = jobs.add_parser("say", help="say something in a thread of the chat, or ope
 job.add_argument(
     "words",
     nargs="*",
-    help="the thread's number then the message in markdown, or the message alone with --new or --edit",
+    help="the thread's number then the message in markdown, or the message alone with --new or --edit; - as the message"
+    " reads it from standard input",
 )
 job.add_argument("--new", metavar="TITLE", help="open a new thread under this title")
 job.add_argument("--on", type=int, metavar="N", help="answer message #N of the thread, read under it")
