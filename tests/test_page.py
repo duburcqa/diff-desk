@@ -4084,12 +4084,12 @@ def test_a_reply_can_be_rewritten_and_a_comment_and_its_last_reply_deleted_from_
     # The remark it answers is left as it was written: the two are rewritten apart.
     assert reworded["text"] == saying
 
-    # A button that deletes reads as one: an icon of the size of the ones beside it, its cross at its centre, drawn in
-    # the colour of what is removed, and filling with it when pointed at.
+    # A button that deletes reads as one: a pill shaped as the ones beside it, its cross at its centre, drawn in the
+    # colour of what is removed, and filling with it when pointed at.
     remove = thread.locator(".thread > .line button.drop").first
     drawn = remove.evaluate(
         """(button) => {
-          const beside = button.closest('.line').querySelector('button.iconact:not(.drop)');
+          const beside = button.closest('.line').querySelector('button.tiny:not(.drop):not(.reactadd)');
           const box = button.getBoundingClientRect();
           const mark = button.querySelector('svg').getBoundingClientRect();
           const off = Math.max(
@@ -4099,11 +4099,12 @@ def test_a_reply_can_be_rewritten_and_a_comment_and_its_last_reply_deleted_from_
           return {
             color: getComputedStyle(button).color,
             height: box.height === beside.getBoundingClientRect().height,
+            round: getComputedStyle(button).borderRadius === getComputedStyle(beside).borderRadius,
             centred: off < 0.5,
           };
         }"""
     )
-    assert drawn == {"color": colour(page, "--del-ink"), "height": True, "centred": True}
+    assert drawn == {"color": colour(page, "--del-ink"), "height": True, "round": True, "centred": True}
     rest = remove.evaluate("(button) => getComputedStyle(button).backgroundColor")
     remove.hover()
     page.wait_for_function(
