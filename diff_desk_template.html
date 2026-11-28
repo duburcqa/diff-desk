@@ -1470,15 +1470,20 @@
   .chat .card .title { font-weight: 600; color: var(--accent); overflow-wrap: anywhere; }
   /* The first lines of code, a log or data, as they are written. */
   .chat .card .lines { margin: 2px 0 0; padding: 0; font: 11px/1.45 var(--mono); color: var(--muted); white-space: pre; overflow: hidden; text-overflow: ellipsis; }
-  .chat .card .readall { align-self: flex-start; margin-top: 4px; padding: 1px 8px; color: var(--accent); background: transparent; border: 1px solid var(--rule-strong); border-radius: 999px; font: inherit; font-size: 11.5px; cursor: pointer; }
-  .chat .card .readall:hover { border-color: var(--accent); }
+  .chat .card .cardhead { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+  .chat .card .cardhead .linklabel { flex: none; }
+  .chat .card .cardhead .title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chat .card .readall { align-self: center; margin: 0 0 0 auto; padding: 2px 4px; }
+  .chat .card .readall svg { width: 12px; height: 12px; transform: rotate(-90deg); transition: transform 0.1s; }
+  .chat .card .readall[aria-expanded="true"] svg { transform: none; }
   /* A file read whole under its card, scrolled in a box of its own so a long one leaves the thread its room. */
   /* Unfolded, a file takes the width of the message, and its first lines give way to it. */
   .chat .card:has(.whole) { max-width: 100%; }
   .chat .card:has(.whole) .words { flex: 1 1 auto; }
   .chat .card:has(.whole) .lines { display: none; }
   .chat .card .lines { max-width: 100%; }
-  .chat .card .whole { margin-top: 6px; max-height: 60vh; overflow: auto; border-top: 1px solid var(--rule); padding-top: 6px; }
+  .chat .card .whole { margin-top: 4px; max-height: 60vh; overflow: auto; }
+  .chat .card .whole pre { margin: 0; padding: 6px 8px; border-radius: 4px; }
   .chat .card .whole pre { margin: 0; font: 11.5px/1.5 var(--mono); white-space: pre; }
   .chat .card .whole small { display: block; margin-top: 6px; color: var(--faint); }
   .chat .card .text { color: var(--muted); font-size: 12px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
@@ -3515,12 +3520,19 @@
           const told = said || { url: link, site: isWeb ? new URL(link).hostname : "on disk", title: link };
           const words = card.appendChild(document.createElement("div"));
           words.className = "words";
-          const site = words.appendChild(Object.assign(document.createElement("span"), { className: "site" }));
-          site.append(label, ` \u00b7 ${told.site}`);
           // A file on disk opens as its link in the words does (see 'diskLink').
           const title = isWeb ? Object.assign(document.createElement("a"), { href: link, target: "_blank", rel: "noreferrer" }) : diskLink(link);
           Object.assign(title, { className: "title", textContent: told.title });
-          words.append(title);
+          if (isWeb) {
+            const site = words.appendChild(Object.assign(document.createElement("span"), { className: "site" }));
+            site.append(label, ` \u00b7 ${told.site}`);
+            words.append(title);
+          } else {
+            // On one line, its label and its name, the folder it stands in said with its path when pointed at.
+            const head = words.appendChild(Object.assign(document.createElement("div"), { className: "cardhead" }));
+            title.dataset.tip = `${link}, in ${told.site}`;
+            head.append(label, title);
+          }
           if (told.text) words.append(Object.assign(document.createElement("span"), { className: "text", textContent: told.text }));
           if (told.code) words.append(Object.assign(document.createElement("pre"), { className: "lines", textContent: told.code }));
           // A file of words or of code on disk unfolds in place, read whole without being saved.
@@ -3536,12 +3548,21 @@
   // anything else as it is written, coloured where its kind is known. A second press folds it again.
   const READ_MOST = 1 << 20;
   function readAll(words, path) {
-    const unfold = words.appendChild(Object.assign(document.createElement("button"), { type: "button", className: "readall", textContent: "Read it all" }));
+    // At the end of the line of its name, a chevron, as a message folds.
+    const unfold = Object.assign(document.createElement("button"), { type: "button", className: "readall foldmsg" });
+    unfold.innerHTML = `<svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 3.8 5 6.3l2.5-2.5"/></svg>`;
+    const say = (isOpen) => {
+      unfold.dataset.tip = isOpen ? "Fold it" : "Read it all";
+      unfold.setAttribute("aria-label", unfold.dataset.tip);
+      unfold.setAttribute("aria-expanded", String(isOpen));
+    };
+    say(false);
+    (words.querySelector(":scope > .cardhead") || words).append(unfold);
     unfold.addEventListener("click", async () => {
       const shown = words.querySelector(":scope > .whole");
       if (shown) {
         shown.remove();
-        unfold.textContent = "Read it all";
+        say(false);
         return;
       }
       let text;
@@ -3566,8 +3587,8 @@
         else code.textContent = text;
       }
       if (isCut) whole.append(Object.assign(document.createElement("small"), { textContent: `The first ${READ_MOST >> 10} kB of it, open it for the rest.` }));
-      unfold.after(whole);
-      unfold.textContent = "Fold it";
+      words.append(whole);
+      say(true);
     });
   }
 
