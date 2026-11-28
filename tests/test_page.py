@@ -2729,7 +2729,7 @@ def test_a_resolved_thread_with_news_stays_until_read_and_scrolled_past(page, de
               window.scrollBy(0, document.getElementById(`note-${seq}`).getBoundingClientRect().bottom + 200);
               render();
               const covered = document.querySelector('header').getBoundingClientRect().bottom;
-              window.held = document.elementFromPoint(window.innerWidth / 2, covered + 1);
+              window.held = diffAt(covered + 1);
               return window.held.getBoundingClientRect().top;
             }""",
             made,
@@ -3613,7 +3613,8 @@ def test_a_phone_shows_one_screen_at_a_time_and_goes_back_from_it(phone, desk):
     def fills(selector):
         width, height = phone.evaluate("() => [document.documentElement.clientWidth, innerHeight]")
         under = round(phone.locator("#dock").bounding_box()["height"])
-        foot = round(phone.locator("#tabbar").bounding_box()["height"])
+        # The tabs along the foot stand there only while there are tabs, and leave no row otherwise.
+        foot = round((phone.locator("#tabbar").bounding_box() or {"height": 0})["height"])
         return tuple(round(value) for value in phone.locator(selector).bounding_box().values()) == (
             0,
             under,
@@ -5916,26 +5917,31 @@ def test_a_chat_thread_drawn_again_keeps_the_reader_where_they_were(page, desk, 
     assert page.evaluate(standing) == before
 
 
-def test_a_chat_thread_opens_on_the_first_word_said_since_it_was_read(page, desk):
-    opened = desk.post("/chat", {"title": "Read from the top", "text": "the first word"}, agent=AGENT)
+def test_a_chat_thread_opens_on_its_latest_word(page, desk):
+    opened = desk.post("/chat", {"title": "Read from its latest word", "text": "the first word"}, agent=AGENT)
     for line in range(6):
         desk.post("/chat", {"thread": opened["thread"], "text": f"read {line}: " + "words " * 80}, agent=AGENT)
     page.evaluate("() => loadNotes()")
     page.locator("#chatopen").click()
     page.locator(f".chat .topic[data-thread='{opened['thread']}']").click()
     page.wait_for_selector(".chat .msg")
+    # At its foot, where its latest word fits in the view.
+    at_foot = """() => {
+      const rows = document.getElementById('chatrows');
+      return rows.scrollHeight - rows.scrollTop - rows.clientHeight;
+    }"""
+    assert page.evaluate(at_foot) <= 1
     page.evaluate("() => openChat(null)")
-    # Two long words said since, the first of them read from its top rather than met by the end of the second.
-    first = desk.post("/chat", {"thread": opened["thread"], "text": "new one: " + "words " * 200}, agent=AGENT)["id"]
-    desk.post("/chat", {"thread": opened["thread"], "text": "new two: " + "words " * 200}, agent=AGENT)
+    # A latest word taller than the view is read from its top rather than met by its end.
+    latest = desk.post("/chat", {"thread": opened["thread"], "text": "long: " + "words " * 600}, agent=AGENT)["id"]
     page.evaluate("() => loadNotes()")
     page.locator(f".chat .topic[data-thread='{opened['thread']}']").click()
-    page.wait_for_selector(f".chat .msg[data-id='{first}']")
+    page.wait_for_selector(f".chat .msg[data-id='{latest}']")
     page.wait_for_timeout(300)
     gap = page.evaluate(
         """(id) => document.querySelector(`.chat .msg[data-id="${id}"]`).getBoundingClientRect().top
           - document.getElementById('chatrows').getBoundingClientRect().top""",
-        first,
+        latest,
     )
     assert 0 <= gap <= 12
 
@@ -6017,6 +6023,28 @@ def test_the_chat_pins_messages_over_a_thread_and_opens_its_reports_in_place(pag
     page.locator("#chatpins .pinrow .unpin").click()
     page.wait_for_selector("#chatpins", state="hidden")
     assert not any(message.get("pinned") for message in desk.get("/chat")["messages"] if message["thread"] == thread)
+
+
+def test_math_in_a_message_of_the_chat_is_drawn(page, desk):
+    said = (
+        "The energy identity $\\Delta(K + U) = \\langle v_+, d \\rangle_M$ holds, and in full\n\n"
+        "$$\\frac{1}{2} \\|q\\|_M^2 = \\sum_i m_i q_i^2$$\n\n"
+        "while `$not_math$` is code and it costs $5 and $10."
+    )
+    opened = desk.post("/chat", {"title": "With math", "text": said}, agent=AGENT)
+    page.evaluate("() => loadNotes()")
+    page.locator("#chatopen").click()
+    page.locator(f".chat .topic[data-thread='{opened['thread']}']").click()
+    message = page.locator(f".chat .msg[data-id='{opened['id']}']")
+    message.wait_for()
+    # Drawn within its line and on a line of its own, its underscores read as subscripts rather than as emphasis.
+    drawn = "(id) => document.querySelectorAll(`.chat .msg[data-id='${id}'] .katex`).length === 2"
+    page.wait_for_function(drawn, arg=opened["id"])
+    assert message.locator(".math.display .katex-display").count() == 1
+    assert message.locator("em").count() == 0
+    # Code stays code, and money stays words.
+    assert message.locator("code").inner_text() == "$not_math$"
+    assert "costs $5 and $10." in message.locator(".said").inner_text()
 
 
 def test_the_previews_of_a_message_are_tabs_over_one_at_a_time(page, desk, tmp_path):

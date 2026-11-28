@@ -2366,6 +2366,20 @@ def test_the_desk_is_reached_from_the_tailnet_through_tailscale(desk, tmp_path, 
     desk.cli("tailnet", "--off").communicate(timeout=60)
 
 
+def test_the_libraries_the_desk_carries_are_served_from_its_own_folder_alone(desk):
+    # KaTeX and its fonts, which the page loads the first time a message writes math.
+    with urllib.request.urlopen(f"{desk.url}/vendor/katex/katex.min.js", timeout=30) as answer:
+        assert answer.headers.get_content_type() == "text/javascript"
+        assert b"katex" in answer.read()
+    with urllib.request.urlopen(f"{desk.url}/vendor/katex/fonts/KaTeX_Main-Regular.woff2", timeout=30) as answer:
+        assert answer.headers.get_content_type() == "font/woff2"
+    # Nothing outside that folder.
+    for wrong in ("../serve_diff.py", "..%2Fserve_diff.py", "katex/missing.js"):
+        with pytest.raises(urllib.error.HTTPError) as answer:
+            urllib.request.urlopen(f"{desk.url}/vendor/{wrong}", timeout=30)
+        assert answer.value.code == 404
+
+
 def test_every_desk_of_the_machine_is_listed_on_its_home_page(desk):
     home = f"http://127.0.0.1:{os.environ['DIFF_DESK_HOME_PORT']}"
 
