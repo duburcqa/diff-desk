@@ -3765,7 +3765,14 @@ def test_a_phone_closes_a_report_on_the_way_back(phone, desk, tmp_path):
     phone.evaluate("() => loadNotes()")
     phone.tap("#dockchat")
     phone.tap(f".chat .topic[data-thread='{thread}']")
-    phone.tap("#chatreports .reportchip")
+    # Two to a line, which leaves the thread its room.
+    (tmp_path / "second.html").write_text("<h1>Second</h1>")
+    desk.post("/chat", {"thread": thread, "text": "Second", "report": str(tmp_path / "second.html")}, agent=AGENT)
+    phone.evaluate("() => loadNotes()")
+    phone.wait_for_function("() => document.querySelectorAll('#chatreports .reportpin').length === 2")
+    tops = [round(pin.bounding_box()["y"]) for pin in phone.locator("#chatreports .reportpin").all()]
+    assert tops[0] == tops[1]
+    phone.locator("#chatreports .reportchip").first.tap()
     assert phone.locator("#chatviewer").is_visible()
     # The phone's back closes the report, leaving the thread it stood over in front of the reader.
     phone.go_back()
@@ -5872,6 +5879,39 @@ def test_a_message_of_the_chat_is_answered_folded_reworded_and_taken_back(page, 
     own.hover()
     own.locator(".acts .drop").click()
     page.wait_for_function("(id) => !document.querySelector(`.chat .msg[data-id='${id}']`)", arg=mine["id"])
+
+
+def test_a_chat_thread_drawn_again_keeps_the_reader_where_they_were(page, desk, tmp_path):
+    # Each message shows a file it names, which lands a moment after the thread is drawn and grows the message.
+    notes = tmp_path / "notes.md"
+    notes.write_text("# Notes of the run\n\nWhat the run measured, step by step.\n")
+    opened = desk.post("/chat", {"title": "Read in the middle", "text": "the first word"}, agent=AGENT)
+    for line in range(24):
+        said = f"line {line}, in {notes}: " + "words " * 30
+        desk.post("/chat", {"thread": opened["thread"], "text": said}, agent=AGENT)
+    page.evaluate("() => loadNotes()")
+    page.locator("#chatopen").click()
+    page.locator(f".chat .topic[data-thread='{opened['thread']}']").click()
+    page.wait_for_selector(".chat .msg")
+    # Read in the middle of the thread, scrolled to by the reader.
+    rows = page.locator("#chatrows")
+    box = rows.bounding_box()
+    page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    page.mouse.wheel(0, -1200)
+    page.wait_for_timeout(300)
+    standing = """() => {
+      const room = document.getElementById('chatrows').getBoundingClientRect();
+      const lines = [...document.querySelectorAll('.chat .msg')];
+      const line = lines.find((msg) => msg.getBoundingClientRect().bottom > room.top);
+      return [line.dataset.id, Math.round(line.getBoundingClientRect().top)];
+    }"""
+    before = page.evaluate(standing)
+    # A word said meanwhile draws the thread again, and the reader stays on the message they were reading.
+    desk.post("/chat", {"thread": opened["thread"], "text": "said meanwhile"}, agent=AGENT)
+    page.evaluate("() => loadNotes()")
+    page.wait_for_function("() => document.querySelectorAll('.chat .msg').length === 26")
+    page.wait_for_timeout(600)
+    assert page.evaluate(standing) == before
 
 
 def test_a_message_of_the_chat_is_reacted_to_from_beside_it(page, desk):

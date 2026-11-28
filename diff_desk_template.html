@@ -1456,7 +1456,9 @@
   .chat .previews .preview > .linklabel { position: absolute; top: 1px; left: 1px; padding: 2px 8px 3px 7px; border-radius: 5px 0 6px 0; background: rgb(13 17 23 / 62%); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); color: #f2f5fa; font-family: var(--sans); font-size: 10.5px; font-weight: 600; letter-spacing: 0.02em; line-height: 14px; pointer-events: none; }
   .chat .previews .carries { margin-top: 0; }
   /* A picture or a video shown at the size a page is (see '.pdf'), to be read where it stands. */
-  .chat .previews .carries { max-width: min(100%, 520px); max-height: 320px; }
+  /* A picture or a video stands at its height before it loads, so landing moves nothing under it. */
+  .chat .said .carries { width: auto; height: 160px; object-fit: contain; }
+  .chat .said .previews .carries { max-width: min(100%, 520px); height: 280px; max-height: none; }
   /* On a video, whose own buttons stand at its top left on a phone, the label takes the other corner. */
   .chat .previews .preview:has(> video) > .linklabel { left: auto; right: 1px; border-radius: 0 5px 0 6px; }
   .chat a.ondisk.short { font-family: inherit; font-size: inherit; }
@@ -1547,6 +1549,8 @@
   .chat .reports .reportchip > span { min-width: 0; }
   .chat .reports .reportchip .dot { top: 2px; right: 6px; }
   .chat .reports .reportpin { display: inline-flex; align-items: center; min-width: 0; max-width: min(100%, 280px); padding-right: 2px; border: 1px solid var(--rule-strong); border-radius: 999px; }
+  /* On a phone, two to a line, so the reports leave the thread its room. */
+  @media (pointer: coarse) { .chat .reports .reportpin { flex: 0 1 calc(50% - 3px); max-width: calc(50% - 3px); } }
   .chat .reports .reportchip { position: relative; flex: 1 1 auto; padding: 4px 12px 4px 10px; border-radius: 999px; }
   .chat .pins .pinrow { display: flex; align-items: center; min-width: 0; }
   .chat .pins .pinrow .pinned { flex: 1 1 auto; }
@@ -1707,7 +1711,6 @@
       box-shadow: var(--shadow);
     }
     body:has(#filetabs:not([hidden])):not(.chat-open) .selbar:not([hidden]) { bottom: calc(44px + env(safe-area-inset-bottom)); }
-    body.chat-open:has(#chattabs:not([hidden])) .chat { bottom: calc(37px + env(safe-area-inset-bottom)); }
     .selbar .what { flex: 1; min-width: 0; font-size: 13px; color: var(--muted); }
     .selbar button { min-height: 36px; padding: 0 12px; font-size: 14px; }
     /* A list of what can be done, rising from the foot of the screen: the rest of the bar from the dock, the rest of a
@@ -1790,12 +1793,12 @@
     tr.h td .at { order: -1; flex-basis: 100%; }
     /* One thing at a time: the file list, the comments and the chat each take the screen under the dock. */
     aside { position: fixed; inset: var(--head) 0 var(--foot, 0px); z-index: 46; height: auto; overflow-y: auto; background: var(--surface); border: 0; }
-    body.chat-open .chat { left: 0; right: 0; bottom: 0; width: auto; top: var(--head); height: auto; }
+    body.chat-open .chat { left: 0; right: 0; bottom: var(--foot, 0px); width: auto; top: var(--head); height: auto; }
     /* The page under a screen taking all of it stays still: scrolled, it showed a second scrollbar beside the screen's
        own, and Safari folded its bars away as it went, cutting the foot of the screen off. */
     html[data-covered="true"], html[data-covered="true"] body { overflow: hidden; }
     .chat .grip { display: none; }
-    .log[data-open="true"] { inset: var(--head) 0 0; width: auto; max-height: none; border: 0; border-radius: 0; padding: 12px 10px; }
+    .log[data-open="true"] { inset: var(--head) 0 var(--foot, 0px); width: auto; max-height: none; border: 0; border-radius: 0; padding: 12px 10px; }
     #logmove, #logsize { display: none; }
     .log .actions, .log .head { flex-wrap: wrap; }
     #logcount { white-space: nowrap; }
@@ -2228,7 +2231,7 @@
   // being opened), and per thread the last message the reader has had on screen, kept in this browser.
   // `folded` holds the messages the reader folded, `answering` the message the box answers, `editing` the message being
   // reworded and its draft: each outlives the redraws a thread goes through while it is read.
-  const chat = { messages: [], open: null, read: {}, drawn: null, drawnThread: null, folded: new Set(), answering: null, editing: null, actsOut: new Set(), reportsSeen: {} };
+  const chat = { messages: [], open: null, read: {}, drawn: null, drawnThread: null, folded: new Set(), answering: null, editing: null, actsOut: new Set(), reportsSeen: {}, place: null };
   // A selection is a span of rendered rows, held as the row order within the file rather than as line numbers on one
   // side, which is what lets one range cover removed and added lines together.
   const sel = { path: null, from: null, to: null };
@@ -3036,6 +3039,33 @@
     }
   }
 
+  // Where the reader stands in a thread: at its foot, or on the first message in view and how far down the view it
+  // stands. Held through a redraw, and while what the messages show is still loading and growing them, until the
+  // reader moves on their own: a thread drawn again, its pictures and cards landing a moment later, otherwise left the
+  // reader somewhere far above where they were.
+  function chatPlace() {
+    const room = els.chatrows.getBoundingClientRect();
+    for (const line of els.chatrows.querySelectorAll(".msg:not([hidden])")) {
+      const box = line.getBoundingClientRect();
+      if (box.bottom > room.top) return { id: line.dataset.id, offset: box.top - room.top };
+    }
+    return null;
+  }
+
+  function holdChatPlace() {
+    const held = chat.place;
+    if (!held) return;
+    if (held.atFoot) {
+      els.chatrows.scrollTop = els.chatrows.scrollHeight;
+      return;
+    }
+    const line = els.chatrows.querySelector(`.msg[data-id="${held.id}"]`);
+    if (line) els.chatrows.scrollTop += line.getBoundingClientRect().top - els.chatrows.getBoundingClientRect().top - held.offset;
+  }
+
+  // A message growing as what it shows lands moves everything under it, which the place held puts back.
+  const placeKept = new ResizeObserver(holdChatPlace);
+
   function drawChat() {
     const threads = chatThreads();
     const isOpen = document.body.classList.contains("chat-open");
@@ -3096,6 +3126,7 @@
       return;
     }
     const atFoot = els.chatrows.scrollHeight - els.chatrows.scrollTop - els.chatrows.clientHeight < 40;
+    const place = atFoot ? { atFoot: true } : chatPlace();
     chat.drawn = drawing;
     els.chatrows.replaceChildren();
     // The pins and the reports are a thread's, and the list of threads has none.
@@ -3295,8 +3326,12 @@
         els.chatrows.append(line);
       }
       drawReactions();
-      // The latest word is what a thread is opened for, and where a reader at the foot of it stays as it grows.
-      if (atFoot || chat.drawnThread !== chat.open) els.chatrows.scrollTop = els.chatrows.scrollHeight;
+      // The latest word is what a thread is opened for, and where a reader at the foot of it stays as it grows. A reader
+      // anywhere else is kept on the message they were reading.
+      chat.place = chat.drawnThread !== chat.open || !place ? { atFoot: true } : place;
+      placeKept.disconnect();
+      for (const line of els.chatrows.querySelectorAll(".msg")) placeKept.observe(line);
+      holdChatPlace();
       chat.drawnThread = chat.open;
       // The words found are painted on the messages just built, since the ranges over the old ones paint nothing.
       markChat();
@@ -3489,6 +3524,7 @@
     const box = line.getBoundingClientRect();
     const room = els.chatrows.getBoundingClientRect();
     els.chatrows.scrollTop += box.top - room.top - Math.max(0, (room.height - box.height) / 2);
+    chat.place = { id: line.dataset.id, offset: line.getBoundingClientRect().top - room.top };
     line.classList.add("flash");
     window.setTimeout(() => line.classList.remove("flash"), 1600);
   }
@@ -3624,6 +3660,10 @@
 
   // A capsule taken out on a touch screen goes away at the next tap anywhere else, as a menu does: its '...' is gone
   // while it is out (see '.acts .extra').
+  for (const kind of ["wheel", "touchstart", "pointerdown", "keydown"]) {
+    els.chatrows.addEventListener(kind, () => (chat.place = null), { passive: true });
+  }
+
   addEventListener("pointerdown", (event) => {
     if (!chat.actsOut.size || event.target.closest(".chat .msg .acts")) return;
     chat.actsOut.clear();
@@ -6959,6 +6999,8 @@
       if (box.top < room.top || box.bottom > room.bottom) {
         els.chatrows.scrollTop += box.top - room.top - (room.height - box.height) / 2;
       }
+      const line = words.closest(".msg");
+      if (line) chat.place = { id: line.dataset.id, offset: line.getBoundingClientRect().top - room.top };
       return;
     }
     const card = document.querySelector(`section.file[data-path="${CSS.escape(hit.path)}"]`);
