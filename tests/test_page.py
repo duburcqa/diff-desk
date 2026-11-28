@@ -2723,20 +2723,23 @@ def test_a_resolved_thread_with_news_stays_until_read_and_scrolled_past(page, de
         page.locator("#logclose").click()
 
         # Scrolled past, and drawn again the moment it is left, as the poll draws the page for news, it goes, and leaves
-        # the reader where they were. The poll draws in a task of its own, after the reader's scroll has been heard.
+        # the reader where they were. The poll draws in a task of its own, after the reader's scroll has been heard. The
+        # place is the line under the bar as the reader left it, found again by what it is once the page is rebuilt.
         anchored = page.evaluate(
             """async (seq) => {
               window.scrollBy(0, document.getElementById(`note-${seq}`).getBoundingClientRect().bottom + 200);
               await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
-              render();
               const covered = document.querySelector('header').getBoundingClientRect().bottom;
-              window.held = diffAt(covered + 1);
-              return window.held.getBoundingClientRect().top;
+              window.heldKey = lineKey(diffAt(covered + 1));
+              const top = document.querySelector(window.heldKey).getBoundingClientRect().top;
+              render();
+              return top;
             }""",
             made,
         )
         thread.wait_for(state="hidden")
-        assert abs(page.evaluate("() => window.held.getBoundingClientRect().top") - anchored) < 1
+        held = "() => document.querySelector(window.heldKey).getBoundingClientRect().top"
+        assert abs(page.evaluate(held) - anchored) < 1
     finally:
         desk.post("/drop", {"seq": made})
 
