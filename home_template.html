@@ -3,6 +3,11 @@
 <head>
 <meta charset="utf-8">
 <title>Diff Desk</title>
+<script>
+  // Everything here is asked for relative to the page, so the page stands under its closing slash: reached as `/path`
+  // through the tailnet, it would ask the root of the address for what is under `/path/`.
+  if (!location.pathname.endsWith("/")) location.replace(`${location.pathname}/${location.search}${location.hash}`);
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <!-- What lets a phone keep this page on its home screen and open it with no browser around it (see '/manifest'). -->
 <link rel="manifest" href="manifest.webmanifest">
