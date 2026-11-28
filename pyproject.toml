@@ -18,6 +18,6 @@ skip-magic-trailing-comma = true
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
-addopts = "-xsv"
+addopts = "-sv"
 # The groups a parallel run keeps on one worker, declared here as well since a run without pytest-xdist reads them too.
 markers = ["xdist_group(name): run on the same worker as the other tests of the group under pytest-xdist"]
