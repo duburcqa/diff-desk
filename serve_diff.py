@@ -240,6 +240,12 @@ SHOWABLE = {**ATTACHABLE, ".pdf": "application/pdf"}
 # Files on disk whose own words make the card a message shows for them (see `disk_card`), how much of each is read for
 # it, and how many of its words the card holds.
 WORDED = {".md", ".markdown", ".txt", ".html", ".htm"}
+# Files on disk whose first lines make their card, read as they are written: code, logs, data and configuration.
+LINED = {
+    *(".py", ".log", ".json", ".jsonl", ".yaml", ".yml", ".toml", ".csv", ".tsv", ".sh", ".cfg", ".ini", ".rst"),
+    *(".js", ".ts", ".c", ".cc", ".cpp", ".h", ".hpp", ".cu", ".rs", ".go", ".sql", ".xml"),
+}
+LINES_SHOWN = 8
 WORDS_READ = 65536
 WORDS_SHOWN = 300
 # What opens a file on this machine with the application it opens that kind with, `DIFF_DESK_OPENER` naming another.
@@ -1523,12 +1529,18 @@ UNFURLING = threading.Lock()
 def disk_card(path):
     """What a file on disk named in the chat is shown as: a card with the folder it is in, a title and its first words.
 
-    The title is the first heading of a markdown file or the title of a page, and the file's name otherwise. Read as it
-    stands when asked, since the agent naming it may write it again.
+    The title is the first heading of a markdown file or the title of a page, and the file's name otherwise. Code, logs
+    and data show their first lines as they are written instead of words. Read as it stands when asked, since the agent
+    naming it may write it again.
     """
     given = pathlib.Path(path)
     card = {"url": path, "site": given.parent.name or "/", "title": given.name, "text": ""}
     kind = given.suffix.lower()
+    if kind in LINED:
+        with given.open("rb") as held:
+            head = held.read(WORDS_READ).decode("utf-8", errors="replace")
+        card["code"] = "\n".join(line[:WORDS_SHOWN] for line in head.splitlines()[:LINES_SHOWN])
+        return card
     if kind not in WORDED:
         return card
     with given.open("rb") as held:

@@ -6019,6 +6019,27 @@ def test_a_file_named_alone_is_found_in_the_folders_its_message_names(page, desk
     assert named.locator(".previews video").get_attribute("src") == shown
 
 
+def test_a_file_named_in_the_chat_is_read_whole_from_its_card(page, desk, tmp_path):
+    script = tmp_path / "audit_pairs.py"
+    script.write_text("".join(f"def step_{index}():\n    return {index}\n" for index in range(40)))
+    opened = desk.post("/chat", {"title": "Read whole", "text": f"The audit: {script}"}, agent=AGENT)
+    page.evaluate("() => loadNotes()")
+    page.locator("#chatopen").click()
+    page.locator(f".chat .topic[data-thread='{opened['thread']}']").click()
+    card = page.locator(f".chat .msg[data-id='{opened['id']}'] .card")
+    card.locator(".readall").wait_for()
+    # Shown by its first lines, and unfolded in place, whole and coloured as its kind, without being saved.
+    assert card.locator(".lines").inner_text().startswith("def step_0():")
+    card.locator(".readall").click()
+    whole = card.locator(".whole code")
+    whole.wait_for()
+    assert whole.inner_text().strip() == script.read_text().strip()
+    assert whole.locator(".hljs-keyword").count() > 0
+    # Folded again by the same press.
+    card.locator(".readall").click()
+    assert card.locator(".whole").count() == 0
+
+
 def test_a_thread_of_the_comments_folds_its_replies_away(page, desk):
     branch = page.evaluate("() => data.branches[0].ref")
     saying = f"folded away, number {len(desk.get('/comments')) + 1}"
@@ -6103,7 +6124,8 @@ def test_a_message_of_the_chat_carries_files_and_shows_its_links(page, desk, sit
     last = page.locator(".chat .msg").last.locator("img.carries")
     page.wait_for_function(f"(seen) => ({shown})(seen)", arg=last.element_handle())
     named = page.locator(".chat .msg").last.locator("a.ondisk")
-    assert named.inner_text() == str(notes)
+    # Shown under the message by its first lines, it reads as the label of its preview, the whole path when pointed at.
+    assert (named.inner_text(), named.get_attribute("data-tip")) == ("link#1", str(notes))
     named.click()
     opened = desk.home / "opened.log"
     until(lambda: opened.exists() and str(notes) in opened.read_text().splitlines())
