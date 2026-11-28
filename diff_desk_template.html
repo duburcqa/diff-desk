@@ -660,15 +660,15 @@
   }
   td.mark { width: 1px; padding: 0 4px 0 6px; color: var(--faint); user-select: none; }
   td.gut { width: 21px; min-width: 21px; padding: 0 3px; user-select: none; }
-  td.code .hljs-comment, td.code .hljs-quote { color: var(--faint); font-style: italic; }
-  td.code .hljs-string, td.code .hljs-regexp, td.code .hljs-char.escape_, td.code .hljs-subst { color: var(--str); }
-  td.code .hljs-number, td.code .hljs-literal { color: var(--num); }
-  td.code .hljs-keyword, td.code .hljs-built_in, td.code .hljs-type, td.code .hljs-meta { color: var(--key); }
-  td.code .hljs-title, td.code .hljs-title.class_, td.code .hljs-title.function_ { color: var(--accent); }
-  td.code .hljs-attr, td.code .hljs-attribute, td.code .hljs-property, td.code .hljs-variable { color: var(--muted); }
-  td.code .hljs-section, td.code .hljs-name, td.code .hljs-selector-tag { color: var(--key); }
-  td.code .hljs-deletion { color: var(--del-ink); }
-  td.code .hljs-addition { color: var(--add-ink); }
+  :is(td.code, .whole) .hljs-comment, :is(td.code, .whole) .hljs-quote { color: var(--faint); font-style: italic; }
+  :is(td.code, .whole) .hljs-string, :is(td.code, .whole) .hljs-regexp, :is(td.code, .whole) .hljs-char.escape_, :is(td.code, .whole) .hljs-subst { color: var(--str); }
+  :is(td.code, .whole) .hljs-number, :is(td.code, .whole) .hljs-literal { color: var(--num); }
+  :is(td.code, .whole) .hljs-keyword, :is(td.code, .whole) .hljs-built_in, :is(td.code, .whole) .hljs-type, :is(td.code, .whole) .hljs-meta { color: var(--key); }
+  :is(td.code, .whole) .hljs-title, :is(td.code, .whole) .hljs-title.class_, :is(td.code, .whole) .hljs-title.function_ { color: var(--accent); }
+  :is(td.code, .whole) .hljs-attr, :is(td.code, .whole) .hljs-attribute, :is(td.code, .whole) .hljs-property, :is(td.code, .whole) .hljs-variable { color: var(--muted); }
+  :is(td.code, .whole) .hljs-section, :is(td.code, .whole) .hljs-name, :is(td.code, .whole) .hljs-selector-tag { color: var(--key); }
+  :is(td.code, .whole) .hljs-deletion { color: var(--del-ink); }
+  :is(td.code, .whole) .hljs-addition { color: var(--add-ink); }
   tr.a td.code, tr.a td.mark { background: var(--add-bg); color: var(--ink); }
   tr.a td.ln { background: color-mix(in srgb, var(--add-bg) 70%, var(--surface-sunk)); }
   tr.d td.code, tr.d td.mark { background: var(--del-bg); color: var(--ink); }
@@ -1463,11 +1463,24 @@
   .chat .previews .preview:has(> video) > .linklabel { left: auto; right: 1px; border-radius: 0 5px 0 6px; }
   .chat a.ondisk.short { font-family: inherit; font-size: inherit; }
   .chat .said .pdf, .chat .previews .pdf { width: 100%; max-width: 520px; height: 240px; border: 1px solid var(--rule); border-radius: 6px; background: var(--surface); }
-  .chat .card { display: flex; gap: 10px; max-width: 520px; padding: 7px 10px; background: var(--surface-sunk); border-left: 3px solid var(--rule-strong); border-radius: 0 6px 6px 0; }
+  .chat .card { display: flex; gap: 10px; min-width: 0; max-width: min(100%, 520px); box-sizing: border-box; padding: 7px 10px; background: var(--surface-sunk); border-left: 3px solid var(--rule-strong); border-radius: 0 6px 6px 0; }
   .chat .card:empty { display: none; }
   .chat .card .words { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
   .chat .card .site { color: var(--muted); font-size: 11.5px; }
   .chat .card .title { font-weight: 600; color: var(--accent); overflow-wrap: anywhere; }
+  /* The first lines of code, a log or data, as they are written. */
+  .chat .card .lines { margin: 2px 0 0; padding: 0; font: 11px/1.45 var(--mono); color: var(--muted); white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+  .chat .card .readall { align-self: flex-start; margin-top: 4px; padding: 1px 8px; color: var(--accent); background: transparent; border: 1px solid var(--rule-strong); border-radius: 999px; font: inherit; font-size: 11.5px; cursor: pointer; }
+  .chat .card .readall:hover { border-color: var(--accent); }
+  /* A file read whole under its card, scrolled in a box of its own so a long one leaves the thread its room. */
+  /* Unfolded, a file takes the width of the message, and its first lines give way to it. */
+  .chat .card:has(.whole) { max-width: 100%; }
+  .chat .card:has(.whole) .words { flex: 1 1 auto; }
+  .chat .card:has(.whole) .lines { display: none; }
+  .chat .card .lines { max-width: 100%; }
+  .chat .card .whole { margin-top: 6px; max-height: 60vh; overflow: auto; border-top: 1px solid var(--rule); padding-top: 6px; }
+  .chat .card .whole pre { margin: 0; font: 11.5px/1.5 var(--mono); white-space: pre; }
+  .chat .card .whole small { display: block; margin-top: 6px; color: var(--faint); }
   .chat .card .text { color: var(--muted); font-size: 12px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   .chat .card img { flex: none; width: 72px; height: 72px; object-fit: cover; border-radius: 4px; }
   .chat .msg .who .num { margin-left: 6px; color: var(--faint); font-family: var(--mono); font-weight: 400; }
@@ -1792,15 +1805,22 @@
     tr.h td .hunkhead { flex-wrap: wrap; row-gap: 4px; }
     tr.h td .at { order: -1; flex-basis: 100%; }
     /* One thing at a time: the file list, the comments and the chat each take the screen under the dock. */
-    aside { position: fixed; inset: max(var(--head), var(--above, 0px)) 0 var(--under, var(--foot, 0px)); z-index: 46; height: auto; overflow-y: auto; background: var(--surface); border: 0; }
-    body.chat-open .chat { left: 0; right: 0; bottom: var(--under, var(--foot, 0px)); width: auto; top: max(var(--head), var(--above, 0px)); height: auto; }
+    aside { position: fixed; inset: var(--head) 0 var(--foot, 0px); z-index: 46; height: auto; overflow-y: auto; background: var(--surface); border: 0; }
+    body.chat-open .chat { left: 0; right: 0; bottom: var(--foot, 0px); width: auto; top: var(--head); height: auto; }
     /* The page under a screen taking all of it stays still: scrolled, it showed a second scrollbar beside the screen's
        own, and Safari folded its bars away as it went, cutting the foot of the screen off. */
     html[data-covered="true"], html[data-covered="true"] body { overflow: hidden; }
     /* And out of sight, so nothing of it shows where the keyboard of a phone leaves room around a screen. */
     html[data-covered="true"] #main { visibility: hidden; }
+    /* With the keyboard up, a screen spans what is in sight, from under the dock, or from the top of what is in sight
+       once the dock has scrolled away, down to the keyboard (see fitKeyboard). */
+    html[data-keyboard="true"] :is(aside, body.chat-open .chat, .log[data-open="true"]) {
+      top: max(var(--head), var(--seen-top));
+      bottom: auto;
+      height: calc(var(--seen-foot) - max(var(--head), var(--seen-top)));
+    }
     .chat .grip { display: none; }
-    .log[data-open="true"] { inset: max(var(--head), var(--above, 0px)) 0 var(--under, var(--foot, 0px)); width: auto; max-height: none; border: 0; border-radius: 0; padding: 12px 10px; }
+    .log[data-open="true"] { inset: var(--head) 0 var(--foot, 0px); width: auto; max-height: none; border: 0; border-radius: 0; padding: 12px 10px; }
     #logmove, #logsize { display: none; }
     .log .actions, .log .head { flex-wrap: wrap; }
     #logcount { white-space: nowrap; }
@@ -2751,6 +2771,7 @@
     shut.addEventListener("click", () => picker.remove());
     picker.append(shut);
     host.append(picker);
+    picker.scrollIntoView({ block: "nearest" });
   }
 
   function shown(host, images, isPreviewing = true) {
@@ -3027,6 +3048,7 @@
 
   // The reactions of the thread drawn, the chips of each message drawn again where they changed, and nothing else.
   function drawReactions() {
+    const atFoot = els.chatrows.scrollHeight - els.chatrows.scrollTop - els.chatrows.clientHeight < 40;
     const byId = new Map(chat.messages.map((message) => [message.id, message]));
     for (const line of els.chatrows.querySelectorAll(".msg[data-id]")) {
       const message = byId.get(Number(line.dataset.id));
@@ -3041,6 +3063,7 @@
       const picker = line.querySelector(":scope > .reacts.picking");
       if (added && picker) picker.before(added);
     }
+    if (atFoot) els.chatrows.scrollTop = els.chatrows.scrollHeight;
   }
 
   // Where the reader stands in a thread: at its foot, or on the first message in view and how far down the view it
@@ -3385,8 +3408,11 @@
     ["video", /\.(?:mp4|mov|webm)(?:[?#].*)?$/i],
     ["pdf", /\.pdf(?:[?#].*)?$/i],
   ];
+  // The kinds of file on disk read in full where they are shown, as they are written (see '/unfurl'): code, logs, data.
+  const READ_KINDS = "py|log|json|jsonl|ya?ml|toml|csv|tsv|sh|cfg|ini|rst|js|ts|c|cc|cpp|h|hpp|cu|rs|go|sql|xml";
+  const IS_READ = new RegExp(`\\.(?:${READ_KINDS}|md|markdown|txt)$`, "i");
   // The kinds of file on disk a message shows under it: pictures, videos, PDFs, and the files whose words make a card.
-  const SHOWN_KINDS = "png|jpe?g|gif|webp|svg|mp4|mov|webm|pdf|md|markdown|txt|html?";
+  const SHOWN_KINDS = `png|jpe?g|gif|webp|svg|mp4|mov|webm|pdf|md|markdown|txt|html?|${READ_KINDS}`;
   const ON_DISK = new RegExp(`(?:^|[\\s(\`])((?:~|\\/)[^\\s\`()]*\\.(?:${SHOWN_KINDS}))(?=$|[\\s).,;:\`])`, "gim");
   const IS_SHOWN = new RegExp(`\\.(?:${SHOWN_KINDS})$`, "i");
   // A path on disk named in a message, in its words or alone in a code span, is a link that opens the file where the
@@ -3496,11 +3522,53 @@
           Object.assign(title, { className: "title", textContent: told.title });
           words.append(title);
           if (told.text) words.append(Object.assign(document.createElement("span"), { className: "text", textContent: told.text }));
+          if (told.code) words.append(Object.assign(document.createElement("pre"), { className: "lines", textContent: told.code }));
+          // A file of words or of code on disk unfolds in place, read whole without being saved.
+          if (!isWeb && IS_READ.test(link)) readAll(words, link);
           if (told.image) card.append(Object.assign(document.createElement("img"), { src: told.image, alt: "" }));
         });
       }
     }
     return labels;
+  }
+
+  // The press that unfolds a file under its card, read from the desk as it stands and shown whole: markdown as it reads,
+  // anything else as it is written, coloured where its kind is known. A second press folds it again.
+  const READ_MOST = 1 << 20;
+  function readAll(words, path) {
+    const unfold = words.appendChild(Object.assign(document.createElement("button"), { type: "button", className: "readall", textContent: "Read it all" }));
+    unfold.addEventListener("click", async () => {
+      const shown = words.querySelector(":scope > .whole");
+      if (shown) {
+        shown.remove();
+        unfold.textContent = "Read it all";
+        return;
+      }
+      let text;
+      try {
+        const answer = await ask(`file?path=${encodeURIComponent(path)}`, { cache: "no-store" });
+        if (!answer.ok) throw new Error(`the desk answered ${answer.status}`);
+        text = await answer.text();
+      } catch (error) {
+        announce("read", path, error.message);
+        return;
+      }
+      const isCut = text.length > READ_MOST;
+      text = isCut ? text.slice(0, READ_MOST) : text;
+      const whole = document.createElement("div");
+      whole.className = "whole";
+      if (/\.(?:md|markdown)$/i.test(path)) {
+        written(whole.appendChild(spoke()), text);
+      } else {
+        const code = whole.appendChild(document.createElement("pre")).appendChild(document.createElement("code"));
+        const tongue = tongueFor(path);
+        if (tongue && window.hljs && hljs.getLanguage(tongue)) code.innerHTML = hljs.highlight(text, { language: tongue, ignoreIllegals: true }).value;
+        else code.textContent = text;
+      }
+      if (isCut) whole.append(Object.assign(document.createElement("small"), { textContent: `The first ${READ_MOST >> 10} kB of it, open it for the rest.` }));
+      unfold.after(whole);
+      unfold.textContent = "Fold it";
+    });
   }
 
   // Opens the chat on the thread a message was said in.
@@ -9532,17 +9600,16 @@
   // The part of the screen the keyboard of a phone leaves: a phone shrinks what is in sight for it without shrinking
   // the page the screens stand on, and scrolls that page to keep the box being written in sight. So the screens are
   // held to what is in sight, by what it leaves of the page above and below it.
+  // Measured against the page itself, whose height the keyboard leaves alone, rather than the window's, which a phone
+  // gives as what is in sight once the keyboard is up.
   const fitKeyboard = () => {
     const seen = window.visualViewport;
-    const isOpen = seen && innerHeight - seen.height > 80;
-    const root = document.documentElement.style;
-    if (!isOpen) {
-      root.removeProperty("--above");
-      root.removeProperty("--under");
-      return;
-    }
-    root.setProperty("--above", `${Math.round(seen.offsetTop)}px`);
-    root.setProperty("--under", `${Math.round(innerHeight - seen.offsetTop - seen.height)}px`);
+    const page = document.documentElement;
+    const isOpen = Boolean(seen) && page.clientHeight - seen.height > 80;
+    page.dataset.keyboard = String(isOpen);
+    if (!isOpen) return;
+    page.style.setProperty("--seen-top", `${Math.round(seen.offsetTop)}px`);
+    page.style.setProperty("--seen-foot", `${Math.round(seen.offsetTop + seen.height)}px`);
   };
   if (window.visualViewport) {
     visualViewport.addEventListener("resize", fitKeyboard);

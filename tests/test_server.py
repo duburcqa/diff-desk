@@ -2287,6 +2287,11 @@ def test_a_link_of_the_chat_is_shown_by_what_it_says_of_itself(desk, site, shot,
     report = tmp_path / "report.html"
     report.write_text("<html><head><title>Projection\n  audit</title></head></html>")
     assert json.loads(ask(f"/unfurl?url={urllib.parse.quote(str(report))}")[1])["title"] == "Projection audit"
+    # Code, a log or data by its first lines, as they are written.
+    script = tmp_path / "audit.py"
+    script.write_text("".join(f"line_{index} = {index}\n" for index in range(20)))
+    card = json.loads(ask(f"/unfurl?url={urllib.parse.quote(str(script))}")[1])
+    assert (card["title"], card["code"]) == ("audit.py", "\n".join(f"line_{index} = {index}" for index in range(8)))
 
 
 def test_a_file_named_on_disk_opens_on_this_machine_alone(desk, tmp_path):
