@@ -2827,6 +2827,11 @@
     picker.scrollIntoView({ block: "nearest" });
   }
 
+  // The height each picture stood at once loaded, by its address. A redraw builds every thread anew, and a picture built
+  // again stands as a sliver until it has been decoded a frame or two later, even from the cache: the thread then
+  // shrinks and grows back under the reader. Held at its height until then, it takes its room from the start.
+  const pictureHeights = new Map();
+
   function shown(host, images, isPreviewing = true) {
     for (const image of images || []) {
       // A PDF is shown at its first page where there is room for it, and any other file a message of the chat carries
@@ -2861,6 +2866,13 @@
       link.rel = "noreferrer";
       const shot = document.createElement("img");
       shot.className = "carries";
+      const held = pictureHeights.get(image.file);
+      if (held) shot.style.minHeight = `${held}px`;
+      shot.addEventListener("load", () => {
+        shot.style.minHeight = "";
+        const { height } = shot.getBoundingClientRect();
+        if (height) pictureHeights.set(image.file, height);
+      }, { once: true });
       shot.src = `media/${image.file}`;
       shot.alt = image.alt || image.name;
       shot.dataset.tip = image.name;

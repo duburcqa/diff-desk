@@ -475,8 +475,19 @@ def test_a_box_takes_a_screenshot_pasted_dropped_or_picked_and_the_thread_shows_
     said = {row["seq"]: row for row in desk.get("/comments")}[seq]["replies"][0]
     assert [image["name"] for image in said["images"]] == ["answered.png"]
     page.wait_for_function(
-        "(seq) => document.querySelectorAll(`#note-${seq} .reply img.carries`).length === 1", arg=seq
+        "(seq) => [...document.querySelectorAll(`#note-${seq} img.carries`)].every((image) => image.complete)", arg=seq
     )
+    # Drawn again, as the poll draws the page, the thread stands at its height from the first frame: its pictures keep
+    # the room they took while they are decoded again, rather than growing back under the reader.
+    heights = page.evaluate(
+        """(seq) => {
+          const before = document.getElementById(`note-${seq}`).getBoundingClientRect().height;
+          render();
+          return [before, document.getElementById(`note-${seq}`).getBoundingClientRect().height];
+        }""",
+        seq,
+    )
+    assert abs(heights[0] - heights[1]) < 1
 
 
 def test_one_comment_can_be_sent_without_a_batch(page, desk):
