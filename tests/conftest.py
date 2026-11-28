@@ -271,6 +271,47 @@ class QuietPage(http.server.SimpleHTTPRequestHandler):
         pass
 
 
+class Mounted(http.server.BaseHTTPRequestHandler):
+    """What Tailscale does to a page it serves under a path: the path is taken off before the request is forwarded."""
+
+    def do_GET(self):
+        mount = self.server.mount
+        if self.path != mount and not self.path.startswith(f"{mount}/") and not self.path.startswith(f"{mount}?"):
+            self.send_error(404)
+            return
+        try:
+            with urllib.request.urlopen(f"{self.server.target}{self.path[len(mount) :] or '/'}", timeout=30) as answer:
+                status, kind, body = answer.status, answer.headers.get("Content-Type", ""), answer.read()
+        except urllib.error.HTTPError as refusal:
+            status, kind, body = refusal.code, refusal.headers.get("Content-Type", ""), refusal.read()
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *args):
+        pass
+
+
+@pytest.fixture
+def mounted():
+    """Serve an address under a path of its own, as Tailscale does on the tailnet: `mounted(target, "/path")` answers
+    the address the page is reached at there."""
+    servers = []
+
+    def mount(target, path):
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", free_port()), Mounted)
+        server.target, server.mount = target, path
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        servers.append(server)
+        return f"http://127.0.0.1:{server.server_address[1]}{path}"
+
+    yield mount
+    for server in servers:
+        server.shutdown()
+
+
 @pytest.fixture
 def site(tmp_path):
     """A web page of our own on a port of its own, which a link of the chat is shown by: what it says of itself."""
