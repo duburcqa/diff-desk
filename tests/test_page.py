@@ -5916,6 +5916,30 @@ def test_a_chat_thread_drawn_again_keeps_the_reader_where_they_were(page, desk, 
     assert page.evaluate(standing) == before
 
 
+def test_a_chat_thread_opens_on_the_first_word_said_since_it_was_read(page, desk):
+    opened = desk.post("/chat", {"title": "Read from the top", "text": "the first word"}, agent=AGENT)
+    for line in range(6):
+        desk.post("/chat", {"thread": opened["thread"], "text": f"read {line}: " + "words " * 80}, agent=AGENT)
+    page.evaluate("() => loadNotes()")
+    page.locator("#chatopen").click()
+    page.locator(f".chat .topic[data-thread='{opened['thread']}']").click()
+    page.wait_for_selector(".chat .msg")
+    page.evaluate("() => openChat(null)")
+    # Two long words said since, the first of them read from its top rather than met by the end of the second.
+    first = desk.post("/chat", {"thread": opened["thread"], "text": "new one: " + "words " * 200}, agent=AGENT)["id"]
+    desk.post("/chat", {"thread": opened["thread"], "text": "new two: " + "words " * 200}, agent=AGENT)
+    page.evaluate("() => loadNotes()")
+    page.locator(f".chat .topic[data-thread='{opened['thread']}']").click()
+    page.wait_for_selector(f".chat .msg[data-id='{first}']")
+    page.wait_for_timeout(300)
+    gap = page.evaluate(
+        """(id) => document.querySelector(`.chat .msg[data-id="${id}"]`).getBoundingClientRect().top
+          - document.getElementById('chatrows').getBoundingClientRect().top""",
+        first,
+    )
+    assert 0 <= gap <= 12
+
+
 def test_a_message_of_the_chat_is_reacted_to_from_beside_it(page, desk):
     opened = desk.post("/chat", {"title": "Reacted to on the page", "text": "the jitter is gone"}, agent=AGENT)
     desk.cli("say", "--react", str(opened["id"]), "EYES").communicate(timeout=60)
