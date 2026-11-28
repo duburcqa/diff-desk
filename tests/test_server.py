@@ -2089,17 +2089,22 @@ def test_the_chat_holds_threads_between_the_reader_and_the_agents(desk):
     listed = desk.cli("chat").communicate(timeout=60)[0]
     assert f"[{thread}] Jitter on contact - 3 message(s), last by astra" in listed
 
-    # Said from the command line, and heard by a watch, which prints the message under its thread.
+    # Said from the command line, and heard by a watch, which prints the message under its thread as it was written,
+    # line by line and wrapped, a long one saying first where it is read whole: what relays a watch to an agent cuts a
+    # long line, and the agent reads what it is shown.
     watching = desk.cli("watch", "--once", "--since", str(caught_up), "--timeout", "20", agent="astra")
+    long = "settled: `author`\n\n" + "a finding at length, " * 80 + "\n\nthe last word"
     try:
         until(lambda: "astra" in desk.get("/watching")["agents"])
-        told = desk.cli("say", str(elsewhere), "settled:", "`author`")
-        assert told.communicate(timeout=60)[0].startswith("said [")
+        told = desk.cli("say", str(elsewhere), "-").communicate(input=long, timeout=60)[0]
+        assert told.startswith("said [")
         heard = watching.communicate(timeout=40)[0]
     finally:
         watching.terminate()
     assert f"chat [{elsewhere}] Naming" in heard
-    assert f"{AGENT} " in heard and "settled: `author`" in heard
+    assert f"{AGENT} " in heard and f"{len(long)} characters, `chat {elsewhere}` prints it whole" in heard
+    assert "settled: `author`" in heard and "the last word" in heard
+    assert max(len(line) for line in heard.splitlines()) <= 110
     refused = desk.cli("say", "settled")
     assert "name the thread" in refused.communicate(timeout=60)[0] and refused.returncode != 0
 
