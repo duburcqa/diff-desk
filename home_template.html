@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Diff Desk</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<!-- What lets a phone keep this page on its home screen and open it with no browser around it (see '/manifest'). -->
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.png">
+<link rel="apple-touch-icon" href="icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Diff Desk">
+<meta name="theme-color" content="#11141a">
+<style>
+  /* The desk's own tokens, the few this page draws with. */
+  :root {
+    color-scheme: light;
+    --ground: #f6f7f9;
+    --surface: #ffffff;
+    --ink: #151a21;
+    --muted: #5c6675;
+    --faint: #8a94a4;
+    --rule: #e2e6ec;
+    --accent: #2f5fd0;
+    --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      color-scheme: dark;
+      --ground: #11141a;
+      --surface: #151a21;
+      --ink: #f2f5fa;
+      --muted: #adb8c9;
+      --faint: #8b95a6;
+      --rule: #2c333f;
+      --accent: #93aeec;
+    }
+  }
+  body { margin: 0; padding: max(24px, env(safe-area-inset-top)) 16px 24px; background: var(--ground); color: var(--ink); font: 14px/1.5 var(--sans); }
+  main { max-width: 640px; margin: 0 auto; }
+  h1 { display: flex; align-items: center; gap: 10px; margin: 0 0 18px; font-size: 18px; }
+  h1 img { width: 28px; height: 28px; border-radius: 7px; }
+  .desks { display: flex; flex-direction: column; gap: 8px; margin: 0; padding: 0; list-style: none; }
+  .desk { display: flex; align-items: center; gap: 12px; padding: 12px 14px; color: inherit; background: var(--surface); border: 1px solid var(--rule); border-radius: 10px; text-decoration: none; }
+  a.desk:hover { border-color: var(--accent); }
+  .desk .words { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+  .desk .name { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .desk .what { color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .desk .where { flex: none; color: var(--faint); font: 12px var(--mono); }
+  /* A desk reached on this machine alone, read from another device, which it cannot open from there. */
+  .desk.away { opacity: 0.55; }
+  .none { color: var(--muted); }
+</style>
+</head>
+<body>
+<main>
+  <h1><img src="icon.png" alt="">Diff Desk</h1>
+  <ul class="desks" id="desks"></ul>
+  <p class="none" id="none" hidden>No desk is running on this machine.</p>
+</main>
+<script>
+  // Read on this machine, every desk opens at its port. Read from another device through the tailnet, a desk opens
+  // at the path it was put there under, and one not put there is listed as standing on this machine alone.
+  const isHere = ["127.0.0.1", "localhost", "[::1]"].includes(location.hostname);
+
+  async function list() {
+    let desks;
+    try {
+      desks = (await (await fetch("desks", { cache: "no-store" })).json()).desks;
+    } catch (error) {
+      // Gone, with the last desk: the list stays as it was.
+      return;
+    }
+    const shown = document.getElementById("desks");
+    shown.replaceChildren(
+      ...desks.map((desk) => {
+        const href = isHere ? `http://127.0.0.1:${desk.port}/` : desk.tailnet ? `${desk.tailnet}/` : null;
+        const row = document.createElement(href ? "a" : "div");
+        row.className = href ? "desk" : "desk away";
+        if (href) row.href = href;
+        const words = row.appendChild(document.createElement("span"));
+        words.className = "words";
+        const root = desk.root || "";
+        words.append(Object.assign(document.createElement("span"), { className: "name", textContent: root.split("/").pop() || root }));
+        const what = desk.refs.length ? desk.refs.join(", ") : "every branch ahead";
+        words.append(Object.assign(document.createElement("span"), { className: "what", textContent: href ? what : `${what}, on its machine alone` }));
+        row.append(Object.assign(document.createElement("span"), { className: "where", textContent: `:${desk.port}` }));
+        const item = document.createElement("li");
+        item.append(row);
+        return item;
+      }),
+    );
+    document.getElementById("none").hidden = desks.length > 0;
+  }
+
+  list();
+  setInterval(list, 5000);
+</script>
+</body>
+</html>

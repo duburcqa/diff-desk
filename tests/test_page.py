@@ -7,6 +7,7 @@ engine is skipped, never silently dropped from the run.
 import base64
 import json
 import os
+import pathlib
 import re
 from urllib.parse import quote
 
@@ -5659,6 +5660,21 @@ def test_the_chat_stands_beside_the_diff_and_names_its_lines(page, desk):
     page.reload(wait_until="load")
     page.wait_for_selector(f".chat .topic[data-thread='{thread}']")
     assert page.locator("#chatopen").get_attribute("aria-pressed") == "true"
+
+
+def test_the_desks_of_the_machine_are_reached_from_each_other_and_from_their_home(page, desk):
+    home = f"http://127.0.0.1:{os.environ['DIFF_DESK_HOME_PORT']}/"
+    # Listed in the settings: the home page of the machine first, then every desk, the one this page is marked.
+    page.locator("#settingsopen").click()
+    page.wait_for_selector("#deskslist .deskrow")
+    assert page.locator("#deskslist .deskrow").first.get_attribute("href") == home
+    here = page.locator("#deskslist .deskrow[aria-current='page']")
+    assert here.locator(".name").inner_text() == pathlib.Path(desk.repo).name
+    # And on the home page, each desk a way to it.
+    until(lambda: desk.get("/desks")["desks"])
+    page.goto(home, wait_until="load")
+    page.wait_for_selector(f"a.desk[href='{desk.url}/']")
+    assert page.locator(f"a.desk[href='{desk.url}/'] .name").inner_text() == pathlib.Path(desk.repo).name
 
 
 def test_the_file_list_and_the_chat_are_widened_from_their_edge(page):

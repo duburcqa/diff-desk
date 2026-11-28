@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024">
+  <defs>
+    <linearGradient id="ground" x1="0" y1="0" x2="1024" y2="1024" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#F38A6E"/>
+      <stop offset="1" stop-color="#D64F3B"/>
+    </linearGradient>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#ground)"/>
+  <g transform="translate(-16.0 -56.7) scale(0.98)" stroke-linejoin="round">
+    <!-- The back bubble: a line removed. Its tail drops straight from where the corner ends, and slants back. -->
+    <path fill="#fff" stroke="#fff" stroke-width="10" d="M296 236 H578 A92 92 0 0 1 670 328 V472 A92 92 0 0 1 578 564
+          H436 L314 684 Q296 700 296 676 V564 A92 92 0 0 1 204 472 V328 A92 92 0 0 1 296 236 Z"/>
+    <!-- The front bubble: a line added in answer, its tail the mirror of the other, set apart by a ring of the ground. -->
+    <g transform="translate(58 52)">
+      <path id="front" fill="url(#ground)" stroke="url(#ground)" stroke-width="50" d="M466 452 H724 A92 92 0 0 1 816 544
+            V676 A92 92 0 0 1 724 768 V880 Q724 904 706 888 L584 768 H466 A92 92 0 0 1 374 676 V544 A92 92 0 0 1 466 452 Z"/>
+      <path fill="#fff" stroke="#fff" stroke-width="10" d="M466 452 H724 A92 92 0 0 1 816 544
+            V676 A92 92 0 0 1 724 768 V880 Q724 904 706 888 L584 768 H466 A92 92 0 0 1 374 676 V544 A92 92 0 0 1 466 452 Z"/>
+    </g>
+    <g stroke="#E0604A" stroke-width="46" stroke-linecap="round" fill="none">
+      <path d="M364 394 H510"/>
+      <path transform="translate(58 52)" d="M534 610 H656 M595 549 V671"/>
+    </g>
+  </g>
+</svg>

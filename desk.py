@@ -22,6 +22,7 @@ desk.py sync                                         bring back what the pull re
 desk.py resolve 3 4 --answer "fixed in abc1234"      answer and close; --reopen puts them back
 desk.py refs --dir <repo> --base <ref>               the branches ahead of a base, and the open pull requests
 desk.py tailnet [--off]                              reach the desk from the other devices of your tailnet, or stop
+desk.py home                                         the home page listing every desk of this machine
 desk.py chat                                         the threads of the chat, newest last
 desk.py chat 3                                       one thread of the chat, as plain text to keep or read back
 desk.py say 3 "..."                                  say something in a thread of the chat
@@ -59,6 +60,8 @@ AGENT = os.environ.get("DIFF_DESK_AGENT", "")
 TAILSCALE = shlex.split(os.environ.get("DIFF_DESK_TAILSCALE", "tailscale"))
 # The port HTTPS takes where an address names none, which is what makes an address plain.
 PLAIN_HTTPS = 443
+# Where the home page of the machine stands on the tailnet, beside the desks, each under a path of its own.
+HOME_ON_TAILNET = "/diff-desk"
 
 
 def refresh():
@@ -333,7 +336,20 @@ def stop(args):
     if asked.exists():
         tailscale("serve", f"--https={PLAIN_HTTPS}", f"--set-path={asked.read_text().strip()}", "off")
         asked.unlink()
+        leave_home_on_tailnet()
         print("and taken off the tailnet")
+
+
+def leave_home_on_tailnet():
+    """Take the home page off the tailnet once no desk is left there, where it would list nothing to reach."""
+    if not any(desk["tailnet"] for desk in serve_diff.running_desks()):
+        tailscale("serve", f"--https={PLAIN_HTTPS}", f"--set-path={HOME_ON_TAILNET}", "off")
+
+
+def home(args):
+    """Serve the home page of the machine, which lists every desk running on it. The first desk to come up starts it
+    on its own, so this is for a home page wanted before any desk, or after it went."""
+    serve_diff.home_main()
 
 
 def tailscale(*words):
@@ -371,6 +387,7 @@ def tailnet(args):
                 f"Tailscale did not take it off: {(done.stderr if done else 'tailscale is not installed').strip()}"
             )
         record.unlink()
+        leave_home_on_tailnet()
         print("no longer on the tailnet")
         return
     if ask("/data") is None:
@@ -382,10 +399,14 @@ def tailnet(args):
     if done.returncode != 0:
         sys.exit(f"Tailscale refused to serve it: {(done.stderr or done.stdout).strip()}")
     record.write_text(f"{path}\n")
+    # And the home page of the machine beside it, at a path a phone keeps, which lists every desk there.
+    home_at = f"http://127.0.0.1:{serve_diff.HOME_PORT}"
+    tailscale("serve", "--bg", f"--https={PLAIN_HTTPS}", f"--set-path={HOME_ON_TAILNET}", home_at)
     status = tailscale("status", "--json")
     name = json.loads(status.stdout)["Self"]["DNSName"].rstrip(".") if status and status.returncode == 0 else None
     # With its closing slash: the page names everything it asks for relative to where it was opened.
     print(f"on the tailnet: https://{name}{path}/" if name else f"on the tailnet, under {path}/")
+    print(f"every desk of this machine: https://{name}{HOME_ON_TAILNET}/" if name else f"home under {HOME_ON_TAILNET}/")
 
 
 def resume_from(asked, stopped, waiting, latest):
@@ -893,6 +914,14 @@ job = jobs.add_parser(
 )
 job.add_argument("--off", action="store_true", help="take the desk off the tailnet")
 job.set_defaults(run=tailnet)
+
+job = jobs.add_parser(
+    "home",
+    help="serve the home page listing every desk of this machine, which the first desk starts on its own",
+    description=f"The home page answers on 127.0.0.1:{serve_diff.HOME_PORT} (DIFF_DESK_HOME_PORT names another port) "
+    "and goes once no desk has been running for a while.",
+)
+job.set_defaults(run=home)
 
 job = jobs.add_parser("refs", help="the branches ahead of a base, and the open pull requests")
 job.add_argument("--dir", default=".")

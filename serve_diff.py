@@ -179,6 +179,14 @@ CHAT = HOME / "chat.jsonl"
 PULLS = HOME / "pulls.json"
 MEDIA = HOME / "media"
 PORT = int(os.environ.get("DIFF_DESK_PORT", "8787"))
+# Every desk running on this machine keeps a record here, wherever it keeps its own files, which is what the home page
+# lists (see `home_main`). `DIFF_DESK_DESKS` names another place, as a test does.
+DESKS = pathlib.Path(os.environ.get("DIFF_DESK_DESKS", pathlib.Path.home() / ".claude" / "diff-desk" / "desks"))
+# The port of the home page, one for the machine, and how long it stays once no desk is left running, in seconds.
+HOME_PORT = int(os.environ.get("DIFF_DESK_HOME_PORT", "8786"))
+HOME_LINGER = 10
+HOME_PAGE = HERE / "home_template.html"
+HOME_ICON = HERE / "home_icon.png"
 # Where the reader's key is kept: across restarts, since a page outlives the desk that served it and is still the
 # reader's when the desk comes back. The cookie carrying it is named after the port, as a browser keeps one cookie per
 # host whatever its port, and two desks would otherwise each refuse the page of the other.
@@ -1417,6 +1425,44 @@ def timed_reports(messages):
     return messages
 
 
+def register_desk():
+    """Write this desk's record among the desks of the machine: where it answers and what it serves."""
+    DESKS.mkdir(parents=True, exist_ok=True)
+    source = Serving.source
+    record = {
+        "port": PORT,
+        "pid": os.getpid(),
+        "home": str(HOME),
+        "root": str(pathlib.Path(source.root).resolve()) if source else None,
+        "refs": list(source.refs) if source else [],
+    }
+    gen_diff_data.write_whole(DESKS / f"{PORT}.json", json.dumps(record))
+
+
+def running_desks():
+    """The desks running on this machine, by their records, each with the path it is reached at on the tailnet when it
+    is there. A record whose process is gone, a desk stopped without being put down, is let go of."""
+    desks = []
+    for kept in sorted(DESKS.glob("*.json")):
+        try:
+            record = json.loads(kept.read_text())
+        except OSError:
+            # Let go of between the listing and the reading, by a desk being put down.
+            continue
+        try:
+            os.kill(record["pid"], 0)
+        except ProcessLookupError:
+            kept.unlink(missing_ok=True)
+            continue
+        except PermissionError:
+            # Alive, as another user's process.
+            pass
+        put = pathlib.Path(record["home"]) / f"tailnet.{record['port']}"
+        record["tailnet"] = put.read_text().strip() if put.exists() else None
+        desks.append(record)
+    return desks
+
+
 def chat_threads(messages):
     """The threads of the chat by number, each the list of its messages, the one opening it first."""
     threads = {}
@@ -1790,6 +1836,7 @@ class Handler(BaseHTTPRequestHandler):
             "/progress": lambda: dict(gen_diff_data.COLLECTING),
             "/watching": lambda: {"agents": watching()},
             "/chat": lambda: {"messages": files_named(timed_reports(read_chat()))},
+            "/desks": lambda: {"desks": running_desks(), "port": PORT, "homePort": HOME_PORT},
         }
         # What is answered from the arguments it is asked with.
         asked = {
@@ -2363,6 +2410,7 @@ class Handler(BaseHTTPRequestHandler):
         thread of its own and this handler is left to finish.
         """
         self._json({"ok": True})
+        (DESKS / f"{PORT}.json").unlink(missing_ok=True)
         threading.Thread(target=Serving.server.shutdown, daemon=True).start()
 
     def _reviewed(self):
@@ -2400,6 +2448,7 @@ class Handler(BaseHTTPRequestHandler):
             root, base, refs = serving.root, serving.base, list(serving.refs)
         print(f"SCAN {root} {base} {refs or '(every branch ahead)'}", flush=True)
         Serving.source = Source(root, base, refs)
+        register_desk()
         # Held from collecting to serving, as a rebuild holds it: an answer from GitHub landing meanwhile decorates
         # what is served again (see `redecorate`), and one reading the payload before this wrote would put it back.
         with BUILDING:
@@ -3093,7 +3142,77 @@ def main(source=None, started_by=None):
         gen_diff_data.recalled(f"slug:{slug}", gen_diff_data.slug_of, slug)
     print(f"diff desk on http://127.0.0.1:{PORT}/  (comments -> {NOTES})", flush=True)
     Serving.server = Server(("127.0.0.1", PORT), Handler)
+    register_desk()
+    start_home()
     Serving.server.serve_forever()
+
+
+def start_home():
+    """Start the home page of the machine, which lists every desk running on it, unless one already answers."""
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{HOME_PORT}/desks", timeout=2):
+            return
+    except OSError:
+        # Nothing answers there, which is what this is for.
+        pass
+    told = (HOME / "home.log").open("a")
+    subprocess.Popen(
+        [sys.executable, str(HERE / "desk.py"), "home"], stdout=told, stderr=subprocess.STDOUT, start_new_session=True
+    )
+
+
+class HomeHandler(Handler):
+    """The home page of the machine: the desks running on it, and what makes the page an app on a phone's home screen.
+
+    It holds nothing of any desk, and answers nothing but these.
+    """
+
+    def do_GET(self):
+        path = urlparse(self.path).path.rstrip("/")
+        if path == "":
+            self._send(200, HOME_PAGE.read_bytes(), "text/html; charset=utf-8")
+        elif path == "/desks":
+            self._json({"desks": running_desks(), "homePort": HOME_PORT})
+        elif path == "/manifest.webmanifest":
+            self._send(200, json.dumps(HOME_APP).encode(), "application/manifest+json")
+        elif path == "/icon.png":
+            self._send(200, HOME_ICON.read_bytes(), "image/png")
+        else:
+            self._send(404)
+
+    def do_POST(self):
+        self._send(404)
+
+
+# What a phone needs to keep the home page on its home screen and open it with no browser around it. Its scope is the
+# whole address, which every desk on the tailnet stands under, so a desk opened from it stays in the app.
+HOME_APP = {
+    "name": "Diff Desk",
+    "short_name": "Diff Desk",
+    "start_url": "./",
+    "scope": "/",
+    "display": "standalone",
+    "background_color": "#11141a",
+    "theme_color": "#11141a",
+    "icons": [{"src": "icon.png", "sizes": "512x512", "type": "image/png", "purpose": "any"}],
+}
+
+
+def home_main():
+    """Serve the home page until no desk has been running for a while: it is started by the first desk to come up, and
+    goes once the last one has."""
+    server = Server(("127.0.0.1", HOME_PORT), HomeHandler)
+    print(f"diff desk home on http://127.0.0.1:{HOME_PORT}/", flush=True)
+
+    def linger():
+        idle = 0.0
+        while idle < HOME_LINGER:
+            time.sleep(1)
+            idle = 0.0 if running_desks() else idle + 1
+        server.shutdown()
+
+    threading.Thread(target=linger, daemon=True).start()
+    server.serve_forever()
 
 
 if __name__ == "__main__":
