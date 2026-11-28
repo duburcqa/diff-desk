@@ -1969,8 +1969,7 @@
        phone keeps at its foot, drawn over the foot of the screen up and the box written in there. That room is kept
        by the screen itself instead. */
     .tabbar:not(:has(> :not([hidden]))), html[data-keyboard="true"] .tabbar { display: none; }
-    body.chat-open:not(:has(.tabbar > :not([hidden]))) .chat .say { padding-bottom: calc(8px + env(safe-area-inset-bottom)); }
-    html[data-keyboard="true"] body.chat-open .chat .say { padding-bottom: 8px; }
+    html:not([data-keyboard="true"]) body.chat-open:not(:has(.tabbar > :not([hidden]))) .chat .say { padding-bottom: calc(8px + env(safe-area-inset-bottom)); }
     aside, .log[data-open="true"] { padding-bottom: env(safe-area-inset-bottom); }
     .tabbar .ftab[data-current="true"] { box-shadow: inset 0 2px 0 var(--accent); }
     .ftab.threadtab .name { display: flex; align-items: center; gap: 5px; font-family: var(--sans); }
@@ -3403,6 +3402,9 @@
       if (chat.drawnThread !== chat.open || !place) chat.place = readFrom === null ? { atFoot: true } : { id: String(readFrom), offset: 0 };
       else chat.place = place;
       placeKept.disconnect();
+      // The rows themselves too: a phone's keyboard coming up shrinks them, through sizes small enough on the way to
+      // put them back at their top.
+      placeKept.observe(els.chatrows);
       for (const line of els.chatrows.querySelectorAll(".msg")) placeKept.observe(line);
       holdChatPlace();
       chat.drawnThread = chat.open;
@@ -9411,6 +9413,12 @@
   // file at all, since the chat goes nowhere.
   const chatFiles = attaching(els.chattext, els.chatsay, els.chatbuttons, []);
   els.chatsay.addEventListener("submit", sayInChat);
+  // Where the reader stands, taken as they turn to write: on a phone the keyboard then comes up over the thread, and
+  // the reader stays at its foot, or on the message they were reading (see placeKept).
+  els.chattext.addEventListener("focus", () => {
+    const below = els.chatrows.scrollHeight - els.chatrows.scrollTop - els.chatrows.clientHeight;
+    chat.place = below < 40 ? { atFoot: true } : chatPlace();
+  });
   els.chattext.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) sayInChat(event);
   });
