@@ -6019,6 +6019,32 @@ def test_the_chat_pins_messages_over_a_thread_and_opens_its_reports_in_place(pag
     assert not any(message.get("pinned") for message in desk.get("/chat")["messages"] if message["thread"] == thread)
 
 
+def test_the_previews_of_a_message_are_tabs_over_one_at_a_time(page, desk, tmp_path):
+    notes = [tmp_path / f"{name}.md" for name in ("first", "second", "third")]
+    for note in notes:
+        note.write_text(f"# The {note.stem} note\n\nWhat it says.\n")
+    said = "Read " + ", ".join(str(note) for note in notes)
+    opened = desk.post("/chat", {"title": "Tabbed", "text": said}, agent=AGENT)
+    page.evaluate("() => loadNotes()")
+    page.locator("#chatopen").click()
+    page.locator(f".chat .topic[data-thread='{opened['thread']}']").click()
+    message = page.locator(f".chat .msg[data-id='{opened['id']}']")
+    tabs = message.locator(".previewtab")
+    tabs.first.wait_for()
+    cards = "(id) => document.querySelectorAll(`.chat .msg[data-id='${id}'] .card .title`).length === 3"
+    # Named as the words of the message name them, the first shown and the others out of sight.
+    assert tabs.locator(".tablabel").all_inner_texts() == ["link#1", "link#2", "link#3"]
+    shown = message.locator(".preview:not([hidden])")
+    page.wait_for_function(cards, arg=opened["id"])
+    assert (shown.count(), shown.locator(".title").inner_text()) == (1, "The first note")
+    # Another picked by its tab, and kept as the thread is drawn again.
+    tabs.nth(2).click()
+    assert shown.locator(".title").inner_text() == "The third note"
+    page.evaluate("() => { chat.drawn = null; drawChat(); }")
+    page.wait_for_function(cards, arg=opened["id"])
+    assert shown.locator(".title").inner_text() == "The third note"
+
+
 def test_a_file_named_alone_is_found_in_the_folders_its_message_names(page, desk, tmp_path):
     # A table naming its files alone, under the folders the message names.
     videos, elsewhere = tmp_path / "videos", tmp_path / "elsewhere"
@@ -6039,7 +6065,8 @@ def test_a_file_named_alone_is_found_in_the_folders_its_message_names(page, desk
     assert named.locator("a.ondisk").all_inner_texts() == [f"{videos}/", f"{elsewhere}/", "resting.mp4"]
     assert named.locator("a.ondisk").last.get_attribute("data-tip") == str(videos / "resting.mp4")
     assert named.locator(".linklabel").all_inner_texts() == ["resting.mp4"]
-    shown = f"file?path={quote(str(videos / 'resting.mp4'), safe='')}"
+    # At its first frame rather than as a dark box.
+    shown = f"file?path={quote(str(videos / 'resting.mp4'), safe='')}#t=0.1"
     assert named.locator(".previews video").get_attribute("src") == shown
 
 
@@ -6130,7 +6157,7 @@ def test_a_message_of_the_chat_carries_files_and_shows_its_links(page, desk, sit
     assert shortened.all_inner_texts() == ["link#1", "link#2", "link#3"]
     tips = [link.get_attribute("data-tip") for link in shortened.all()]
     assert tips == [f"{site}/page.html", str(plot), str(derivation)]
-    labels = page.locator(f".chat .msg[data-id='{linked}'] .linklabel")
+    labels = page.locator(f".chat .msg[data-id='{linked}'] .previewtab .tablabel")
     assert labels.all_inner_texts() == ["link#1", "link#2", "link#3"]
     assert f"{tmp_path}/" in page.locator(".chat .msg a.ondisk").all_inner_texts()
 

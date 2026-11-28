@@ -970,10 +970,13 @@
     vertical-align: top;
     white-space: normal;
     overflow-wrap: normal;
+    /* The last line of a long cell carries more than one word, a unit never standing alone. */
+    text-wrap: pretty;
     min-width: 4ch;
     border: 1px solid var(--rule-strong);
   }
   :is(.thread, .talk) .said th { font-weight: 600; background: var(--surface-sunk); }
+  :is(.thread, .talk) .said :is(th, td).short { white-space: nowrap; }
   :is(.thread, .talk) .said .figure { white-space: nowrap; }
   :is(.thread, .talk) .said tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--surface-sunk) 45%, transparent); }
   :is(.thread, .talk) .said pre {
@@ -1447,9 +1450,20 @@
   .chat .msg .who .at { margin-left: 6px; color: var(--faint); font-weight: 400; }
   .mention { font-weight: 600; color: var(--voice, var(--add-ink)); }
   .chat .previews { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 6px; }
+  /* Several previews of a message are tabs over one at a time, the labels then on the tabs rather than on them. */
+  .chat .previews.tabbed { gap: 6px; }
+  .chat .previewtabs { display: flex; align-self: stretch; gap: 4px; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--rule); }
+  .chat .previewtabs::-webkit-scrollbar { display: none; }
+  .chat .previewtab { flex: none; max-width: 240px; margin-bottom: -1px; padding: 4px 8px; overflow: hidden; color: var(--muted); background: transparent; border: 0; border-bottom: 2px solid transparent; font: inherit; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+  .chat .previewtab .tablabel { font-family: var(--mono); font-size: 11px; color: var(--faint); }
+  .chat .previewtab:hover { color: var(--ink); }
+  .chat .previewtab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
+  .chat .previews .preview[hidden] { display: none; }
+  .chat .previews.tabbed .preview > .linklabel, .chat .previews.tabbed .cardhead .linklabel { display: none; }
   /* Each preview carries the label its link reads as in the message: in the first line of a card, and in the corner of
      an image, a video or a page, over a ground of its own so it reads on any picture. */
-  .chat .previews .preview { position: relative; display: flex; flex-direction: column; align-items: flex-start; align-self: stretch; min-width: 0; }
+  .chat .previews .preview { position: relative; display: flex; flex-direction: column; align-items: flex-start; max-width: 100%; min-width: 0; }
+  .chat .previews .preview:has(> .pdf), .chat .previews .preview:has(> .card) { align-self: stretch; }
   .chat .previews .linklabel { font-family: var(--mono); font-size: 11px; color: var(--muted); }
   /* On a picture, a tab tucked into its top left corner, following the rounding of the corner it sits in: dark glass
      reads on any picture, light or dark. */
@@ -3336,7 +3350,7 @@
         shown(words, message.images);
         // A message pinning a report is shown by the report's card alone, its links being the report's own files.
         const named = message.named || {};
-        const labels = message.report ? new Map() : previews(words, text, message.text, named);
+        const labels = message.report ? new Map() : previews(words, text, message.text, named, message.id);
         linkDisk(text, named);
         // A link shown under the message reads as the label its preview carries, the whole of it said when pointed at.
         // One the message wrote as words of its own keeps them.
@@ -3487,7 +3501,7 @@
   // The first links of a message shown under it, in the order the message names them, each labelled on its preview:
   // a file named alone by its name (see '/chat'), any other link `link#N`, which is what the words of the message then
   // read for it (see drawChat). Answers the label of each link shown.
-  function previews(host, text, said, named) {
+  function previews(host, text, said, named, key) {
     const web = [...text.querySelectorAll("a[href^='http']")].map((anchor) => [anchor.href, anchor.getAttribute("href")]);
     const disk = [...String(said).matchAll(ON_DISK)].map((found) => [found[1], found[1]]);
     const alone = Object.entries(named).filter(([, path]) => IS_SHOWN.test(path)).map(([name, path]) => [path, name]);
@@ -3514,7 +3528,8 @@
         opened.append(Object.assign(document.createElement("img"), { className: "carries", src, alt: link }));
         item.append(opened, label);
       } else if (kind === "video") {
-        item.append(Object.assign(document.createElement("video"), { className: "carries", src, controls: true, preload: "metadata" }), label);
+        // Shown at its first frame rather than as a dark box: a browser draws no frame of a video it has not played.
+        item.append(Object.assign(document.createElement("video"), { className: "carries", src: `${src}#t=0.1`, controls: true, preload: "metadata" }), label);
       } else if (kind === "pdf") {
         // Its first page across the width, without the viewer's toolbar, which a preview this small has no room for.
         item.append(Object.assign(document.createElement("iframe"), { className: "pdf", src: `${src}#toolbar=0&view=FitH`, title: link }), label);
@@ -3550,8 +3565,37 @@
         });
       }
     }
+    // Several are tabs over one shown at a time, named as the words of the message name them, the one picked kept as
+    // the thread is drawn again.
+    if (links.length > 1) {
+      shelf.classList.add("tabbed");
+      const items = [...shelf.querySelectorAll(":scope > .preview")];
+      const strip = document.createElement("div");
+      strip.className = "previewtabs";
+      strip.setAttribute("role", "tablist");
+      const pick = (index) => {
+        previewPicked.set(key, index);
+        for (const [at, item] of items.entries()) item.hidden = at !== index;
+        for (const [at, tab] of [...strip.children].entries()) tab.setAttribute("aria-selected", String(at === index));
+      };
+      for (const [index, [link]] of links.entries()) {
+        const tab = strip.appendChild(Object.assign(document.createElement("button"), { type: "button", className: "previewtab" }));
+        tab.setAttribute("role", "tab");
+        const label = labels.get(link);
+        const name = /^https?:/.test(link) ? new URL(link).hostname : link.replace(/\/$/, "").split("/").pop();
+        tab.append(Object.assign(document.createElement("span"), { className: "tablabel", textContent: label }));
+        if (label !== name) tab.append(` ${name}`);
+        tab.dataset.tip = link;
+        tab.addEventListener("click", () => pick(index));
+      }
+      shelf.prepend(strip);
+      pick(Math.min(previewPicked.get(key) || 0, links.length - 1));
+    }
     return labels;
   }
+
+  // Which of the previews of each message is shown, by message, kept as the thread is drawn again.
+  const previewPicked = new Map();
 
   // The press that unfolds a file under its card, read from the desk as it stands and shown whole: markdown as it reads,
   // anything else as it is written, coloured where its kind is known. A second press folds it again.
@@ -5337,9 +5381,14 @@
         rewriteText(cell, /([-\u2212+]?\d[\d.,]*[eE][-\u2212+]?\d+|[-\u2212]\d[\d.,]*)/, (piece) =>
           Object.assign(document.createElement("span"), { className: "figure", textContent: piece }),
         );
+        // A short value, a figure and its unit, kept on one line: broken, its unit stood alone under it.
+        if (cell.textContent.trim().length <= SHORT_CELL) cell.classList.add("short");
       });
     }
   }
+
+  // How long the words of a table's cell may be and still hold on one line (see '.said td.short').
+  const SHORT_CELL = 16;
 
   function blocks(host, text) {
     // The blocks a comment is laid out in, as a pull request lays them out: paragraphs, lists nested by how far they
