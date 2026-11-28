@@ -2723,10 +2723,11 @@ def test_a_resolved_thread_with_news_stays_until_read_and_scrolled_past(page, de
         page.locator("#logclose").click()
 
         # Scrolled past, and drawn again the moment it is left, as the poll draws the page for news, it goes, and leaves
-        # the reader where they were.
+        # the reader where they were. The poll draws in a task of its own, after the reader's scroll has been heard.
         anchored = page.evaluate(
-            """(seq) => {
+            """async (seq) => {
               window.scrollBy(0, document.getElementById(`note-${seq}`).getBoundingClientRect().bottom + 200);
+              await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
               render();
               const covered = document.querySelector('header').getBoundingClientRect().bottom;
               window.held = diffAt(covered + 1);
@@ -6095,7 +6096,9 @@ def test_the_previews_of_a_message_are_tabs_over_one_at_a_time(page, desk, tmp_p
         note.write_text(f"# The {note.stem} note\n\nWhat it says.\n")
     said = "Read " + ", ".join(str(note) for note in notes)
     opened = desk.post("/chat", {"title": "Tabbed", "text": said}, agent=AGENT)
-    few = desk.post("/chat", {"thread": opened["thread"], "text": f"And {notes[0]}, {notes[1]}"}, agent=AGENT)
+    paper = tmp_path / "paper.pdf"
+    paper.write_bytes(b"%PDF-1.4\n%%EOF\n")
+    few = desk.post("/chat", {"thread": opened["thread"], "text": f"And {notes[0]}, {paper}"}, agent=AGENT)
     page.evaluate("() => loadNotes()")
     page.locator("#chatopen").click()
     page.locator(f".chat .topic[data-thread='{opened['thread']}']").click()
@@ -6126,9 +6129,14 @@ def test_the_previews_of_a_message_are_tabs_over_one_at_a_time(page, desk, tmp_p
     strip = message.locator(".previewtabs").bounding_box()
     picked = tabs.last.bounding_box()
     assert strip["x"] - 1 <= picked["x"] and picked["x"] + picked["width"] <= strip["x"] + strip["width"] + 1
-    # Tabs that fit take no chevron.
-    assert page.locator(f".chat .msg[data-id='{few['id']}'] .previewtab").count() == 2
-    assert not page.locator(f".chat .msg[data-id='{few['id']}'] .tabshift").first.is_visible()
+    # Tabs that fit take no chevron. A PDF out of sight is loaded once its tab is picked: a viewer laid out out of sight
+    # fits its pages to no width and keeps them as thumbnails.
+    fitting = page.locator(f".chat .msg[data-id='{few['id']}']")
+    assert fitting.locator(".previewtab").count() == 2
+    assert not fitting.locator(".tabshift").first.is_visible()
+    assert fitting.locator("iframe.pdf").get_attribute("src") is None
+    fitting.locator(".previewtab").last.click()
+    assert fitting.locator("iframe.pdf").get_attribute("src").endswith("#toolbar=0&view=FitH")
 
 
 def test_a_file_named_alone_is_found_in_the_folders_its_message_names(page, desk, tmp_path):
@@ -6175,6 +6183,17 @@ def test_a_file_named_in_the_chat_is_read_whole_from_its_card(page, desk, tmp_pa
     # Folded again by the same press.
     card.locator(".readall").click()
     assert card.locator(".whole").count() == 0
+    # A markdown file reads as it is laid out, to its last paragraph, in place of the first lines the card says of it.
+    notes = tmp_path / "profiling.md"
+    notes.write_text("# Profiling\n\n" + "\n\n".join(f"Paragraph {index} of the measurements." for index in range(12)))
+    told = desk.post("/chat", {"thread": opened["thread"], "text": f"The notes: {notes}"}, agent=AGENT)
+    card = page.locator(f".chat .msg[data-id='{told['id']}'] .card")
+    card.locator(".readall").click()
+    whole = card.locator(".whole")
+    whole.locator("p").last.wait_for()
+    assert whole.locator("p").last.inner_text() == "Paragraph 11 of the measurements."
+    assert whole.locator(".text").evaluate("(text) => text.scrollHeight <= text.clientHeight + 1")
+    assert not card.locator(".words > .text").is_visible()
 
 
 def test_a_thread_of_the_comments_folds_its_replies_away(page, desk):

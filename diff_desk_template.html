@@ -1507,13 +1507,14 @@
   /* Unfolded, a file takes the width of the message, and its first lines give way to it. */
   .chat .card:has(.whole) { max-width: 100%; }
   .chat .card:has(.whole) .words { flex: 1 1 auto; }
-  .chat .card:has(.whole) .lines { display: none; }
+  .chat .card:has(.whole) :is(.lines, .words > .text) { display: none; }
   .chat .card .lines { max-width: 100%; }
   .chat .card .whole { margin-top: 4px; max-height: 60vh; overflow: auto; }
   .chat .card .whole pre { margin: 0; padding: 6px 8px; border-radius: 4px; }
   .chat .card .whole pre { margin: 0; font: 11.5px/1.5 var(--mono); white-space: pre; }
   .chat .card .whole small { display: block; margin-top: 6px; color: var(--faint); }
-  .chat .card .text { color: var(--muted); font-size: 12px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  /* The first lines a card says of a file, cut at three. The file read whole under it is its own (see '.whole'). */
+  .chat .card .words > .text { color: var(--muted); font-size: 12px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   .chat .card img { flex: none; width: 72px; height: 72px; object-fit: cover; border-radius: 4px; }
   .chat .msg .who .num { margin-left: 6px; color: var(--faint); font-family: var(--mono); font-weight: 400; }
   /* Offered where the pointer is, and always on a touch screen, which has no pointer to show it by. */
@@ -3552,7 +3553,10 @@
         item.append(Object.assign(document.createElement("video"), { className: "carries", src: `${src}#t=0.1`, controls: true, preload: "metadata" }), label);
       } else if (kind === "pdf") {
         // Its first page across the width, without the viewer's toolbar, which a preview this small has no room for.
-        item.append(Object.assign(document.createElement("iframe"), { className: "pdf", src: `${src}#toolbar=0&view=FitH`, title: link }), label);
+        // Loaded once in sight (see 'inSight').
+        const frame = item.appendChild(Object.assign(document.createElement("iframe"), { className: "pdf", title: link }));
+        frame.dataset.src = `${src}#toolbar=0&view=FitH`;
+        item.append(label);
       } else {
         const card = item.appendChild(document.createElement("div"));
         card.className = "card";
@@ -3587,6 +3591,12 @@
     }
     // Several are tabs over one shown at a time, named as the words of the message name them, the one picked kept as
     // the thread is drawn again.
+    // A PDF is loaded once its preview is in sight: a viewer laid out out of sight fits its pages to no width at all,
+    // and keeps them as thumbnails once shown.
+    const inSight = (item) => {
+      for (const frame of item.querySelectorAll("iframe.pdf:not([src])")) frame.src = frame.dataset.src;
+    };
+    if (links.length < 2) shelf.querySelectorAll(":scope > .preview").forEach(inSight);
     if (links.length > 1) {
       shelf.classList.add("tabbed");
       const items = [...shelf.querySelectorAll(":scope > .preview")];
@@ -3631,6 +3641,7 @@
         previewPicked.set(key, index);
         for (const [at, item] of items.entries()) item.hidden = at !== index;
         for (const [at, tab] of [...strip.children].entries()) tab.setAttribute("aria-selected", String(at === index));
+        inSight(items[index]);
       };
       for (const [index, [link]] of links.entries()) {
         const tab = strip.appendChild(Object.assign(document.createElement("button"), { type: "button", className: "previewtab" }));
@@ -4793,8 +4804,10 @@
     const shown = boxes.filter((box) => box.clientWidth);
     for (const box of shown) box.style.height = "auto";
     const cap = Math.round(window.innerHeight * 0.45);
-    // Every box measured before any is set, so a file holding dozens of them is laid out once rather than once each.
-    const wanted = shown.map((box) => box.scrollHeight);
+    // Every box measured before any is set, so a file holding dozens of them is laid out once rather than once each. A
+    // height set on a box counts its border, which what it holds leaves out: without it, a box fitted a frame after it
+    // was built ends shorter than it was built, cutting what it holds and moving everything under it.
+    const wanted = shown.map((box) => box.scrollHeight + box.offsetHeight - box.clientHeight);
     shown.forEach((box, index) => {
       box.style.height = `${Math.min(wanted[index], cap)}px`;
       // A bar to drag only where there is something left to reach: the box is the size of what was written until it
@@ -7534,8 +7547,10 @@
   }
 
   // What the diff shows at a height of the screen, to hold the reader's place by. A file head held under the bar stays
-  // there whatever moves under it, so the place is taken just below it, and between two files, or past the last, it is
-  // the next file down, since the diff itself stays put whatever changes inside it.
+  // there whatever moves under it, so the place is taken just below it. A head is never the place itself: one standing
+  // a pixel under the bar sticks there as soon as what is above it shrinks, hiding the move, so its file stands for it.
+  // Between two files, or past the last, the place is the next file down, since the diff itself stays put whatever
+  // changes inside it.
   function diffAt(top) {
     const covered = underBar();
     const heads = [...els.main.querySelectorAll("section.file > .filehead")];
@@ -7543,6 +7558,7 @@
     const at = pinned ? Math.max(top, pinned.getBoundingClientRect().bottom + 2) : top;
     const main = els.main.getBoundingClientRect();
     const node = document.elementFromPoint(main.left + main.width / 2, at);
+    if (node && node.closest("section.file > .filehead")) return node.closest("section.file");
     if (node && node !== els.main && els.main.contains(node)) return node;
     const cards = [...els.main.querySelectorAll("section.file")];
     return cards.find((card) => card.getBoundingClientRect().bottom > at) || null;
