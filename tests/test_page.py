@@ -3684,6 +3684,29 @@ def test_a_phone_shows_one_screen_at_a_time_and_goes_back_from_it(phone, desk):
         phone.wait_for_function(f"(gone) => !({SHOWN})[gone]", arg=gone)
 
 
+def test_a_phone_keeps_the_chat_above_its_keyboard(phone):
+    phone.tap("#dockchat")
+    phone.locator("#chattext").wait_for()
+    # A phone scrolls what is in sight down by the height of its keyboard: the chat spans what is left in sight, the box
+    # to write in at its foot, and takes the screen again once the keyboard is down.
+    keyboard = 323
+    phone.evaluate(
+        """(keyboard) => {
+          const seen = { height: innerHeight - keyboard, offsetTop: keyboard, addEventListener() {} };
+          Object.defineProperty(window, 'visualViewport', { configurable: true, value: seen });
+          fitKeyboard();
+        }""",
+        keyboard,
+    )
+    height = phone.evaluate("() => innerHeight")
+    chat, say = phone.locator("#chat").bounding_box(), phone.locator("#chat .say").bounding_box()
+    assert (round(chat["y"]), round(chat["y"] + chat["height"])) == (keyboard, height)
+    assert round(say["y"] + say["height"]) == height
+    phone.evaluate("() => { delete window.visualViewport; fitKeyboard(); }")
+    chat, dock = phone.locator("#chat").bounding_box(), phone.locator("#dock").bounding_box()
+    assert (round(chat["y"]), round(chat["y"] + chat["height"])) == (round(dock["height"]), height)
+
+
 def test_a_phone_leaves_a_chat_thread_the_way_it_leaves_a_screen(phone, desk):
     thread, other = (
         desk.post("/chat", {"title": title, "text": "a word"}, agent=AGENT)["thread"]
@@ -5688,6 +5711,9 @@ def test_the_desks_of_the_machine_are_reached_from_each_other_and_from_their_hom
     page.goto(home, wait_until="load")
     page.wait_for_selector(f"a.desk[href='{desk.url}/']")
     assert page.locator(f"a.desk[href='{desk.url}/'] .name").inner_text() == pathlib.Path(desk.repo).name
+    # What the address of the home page asks of a desk, the figures of a phone's layout for one, is carried on to it.
+    page.goto(f"{home}?layout", wait_until="load")
+    page.wait_for_selector(f"a.desk[href='{desk.url}/?layout']")
     # Reached under a path of its own, as the tailnet serves it, and named without its closing slash, as a phone keeps
     # it typed: it lists the desks all the same, everything it asks for being under that path.
     page.goto(mounted(home.rstrip("/"), "/diff-desk"), wait_until="load")
@@ -6048,29 +6074,45 @@ def test_math_in_a_message_of_the_chat_is_drawn(page, desk):
 
 
 def test_the_previews_of_a_message_are_tabs_over_one_at_a_time(page, desk, tmp_path):
-    notes = [tmp_path / f"{name}.md" for name in ("first", "second", "third")]
+    notes = [tmp_path / f"pressure_evidence_of_the_scaled_solve_{index}.md" for index in range(1, 5)]
     for note in notes:
         note.write_text(f"# The {note.stem} note\n\nWhat it says.\n")
     said = "Read " + ", ".join(str(note) for note in notes)
     opened = desk.post("/chat", {"title": "Tabbed", "text": said}, agent=AGENT)
+    few = desk.post("/chat", {"thread": opened["thread"], "text": f"And {notes[0]}, {notes[1]}"}, agent=AGENT)
     page.evaluate("() => loadNotes()")
     page.locator("#chatopen").click()
     page.locator(f".chat .topic[data-thread='{opened['thread']}']").click()
     message = page.locator(f".chat .msg[data-id='{opened['id']}']")
     tabs = message.locator(".previewtab")
     tabs.first.wait_for()
-    cards = "(id) => document.querySelectorAll(`.chat .msg[data-id='${id}'] .card .title`).length === 3"
+    cards = "(id) => document.querySelectorAll(`.chat .msg[data-id='${id}'] .card .title`).length === 4"
     # Named as the words of the message name them, the first shown and the others out of sight.
-    assert tabs.locator(".tablabel").all_inner_texts() == ["link#1", "link#2", "link#3"]
+    assert tabs.locator(".tablabel").all_inner_texts() == [f"link#{index}" for index in range(1, 5)]
     shown = message.locator(".preview:not([hidden])")
     page.wait_for_function(cards, arg=opened["id"])
-    assert (shown.count(), shown.locator(".title").inner_text()) == (1, "The first note")
-    # Another picked by its tab, and kept as the thread is drawn again.
-    tabs.nth(2).click()
-    assert shown.locator(".title").inner_text() == "The third note"
+    first = "The pressure_evidence_of_the_scaled_solve_1 note"
+    assert (shown.count(), shown.locator(".title").inner_text()) == (1, first)
+    # More tabs than the strip shows: a chevron leads to them, and none is offered toward the start.
+    earlier, later = message.locator(".tabshift").first, message.locator(".tabshift").last
+    later.wait_for()
+    assert not earlier.is_visible()
+    sight = "(id) => document.querySelector(`.chat .msg[data-id='${id}'] .previewtabs`).getBoundingClientRect().right"
+    assert tabs.last.bounding_box()["x"] > page.evaluate(sight, opened["id"])
+    later.click()
+    earlier.wait_for()
+    # Another picked by its tab, and kept as the thread is drawn again, in sight.
+    tabs.last.click()
+    assert shown.locator(".title").inner_text() == "The pressure_evidence_of_the_scaled_solve_4 note"
     page.evaluate("() => { chat.drawn = null; drawChat(); }")
     page.wait_for_function(cards, arg=opened["id"])
-    assert shown.locator(".title").inner_text() == "The third note"
+    assert shown.locator(".title").inner_text() == "The pressure_evidence_of_the_scaled_solve_4 note"
+    strip = message.locator(".previewtabs").bounding_box()
+    picked = tabs.last.bounding_box()
+    assert strip["x"] - 1 <= picked["x"] and picked["x"] + picked["width"] <= strip["x"] + strip["width"] + 1
+    # Tabs that fit take no chevron.
+    assert page.locator(f".chat .msg[data-id='{few['id']}'] .previewtab").count() == 2
+    assert not page.locator(f".chat .msg[data-id='{few['id']}'] .tabshift").first.is_visible()
 
 
 def test_a_file_named_alone_is_found_in_the_folders_its_message_names(page, desk, tmp_path):

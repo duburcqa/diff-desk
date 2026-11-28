@@ -81,7 +81,8 @@
     const shown = document.getElementById("desks");
     shown.replaceChildren(
       ...desks.map((desk) => {
-        const href = isHere ? `http://127.0.0.1:${desk.port}/` : desk.tailnet ? `${desk.tailnet}/` : null;
+        // With what the address of this page asks of a desk, `?layout` for one, carried on to the desk opened.
+        const href = isHere ? `http://127.0.0.1:${desk.port}/${location.search}` : desk.tailnet ? `${desk.tailnet}/${location.search}` : null;
         const row = document.createElement(href ? "a" : "div");
         row.className = href ? "desk" : "desk away";
         if (href) row.href = href;
