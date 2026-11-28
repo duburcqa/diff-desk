@@ -1,7 +1,10 @@
 <title>Genesis Diff Desk</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <style>
+  /* The scheme the browser draws its own parts in, scrollbars first, so they read as the page's: a scrollable column
+     left to the browser's light parts showed its scrollbar as a dark knob lost on a dark ground. */
   :root {
+    color-scheme: light;
     --ground: #f6f7f9;
     --surface: #ffffff;
     --surface-sunk: #f0f2f6;
@@ -44,6 +47,7 @@
      line's own tint included - and the quieter greys that carry line numbers and labels hold 4.5:1. */
   @media (prefers-color-scheme: dark) {
     :root:not([data-theme="light"]) {
+      color-scheme: dark;
       --ground: #11141a;
       --surface: #151a21;
       --surface-sunk: #1b212a;
@@ -79,6 +83,7 @@
   }
 
   :root[data-theme="dark"] {
+    color-scheme: dark;
     --ground: #11141a;
     --surface: #151a21;
     --surface-sunk: #1b212a;
@@ -631,12 +636,8 @@
   .badge.deleted { background: var(--del-bg); color: var(--del-ink); }
   .badge.stale { background: var(--stale-bg); color: var(--stale); }
 
-  .body { overflow-x: auto; border-radius: 0 0 7px 7px; scrollbar-width: thin; scrollbar-color: var(--rule-strong) var(--surface-sunk); }
-  /* Drawn in the page's own colours, so the bar stands whatever the system does with its own: an overlay bar fades out
-     under the pointer and every redraw of the card, and a wide diff then gives no sign that it scrolls sideways. */
-  .body::-webkit-scrollbar { height: 10px; }
-  .body::-webkit-scrollbar-track { background: var(--surface-sunk); border-radius: 0 0 7px 7px; }
-  .body::-webkit-scrollbar-thumb { background: var(--rule-strong); border-radius: 5px; }
+  /* Its scrollbar is the browser's, as every other of the page is, drawn in the page's scheme (see ':root'). */
+  .body { overflow-x: auto; border-radius: 0 0 7px 7px; }
   table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 12px; }
   td { padding: 0 0 0 6px; vertical-align: top; white-space: pre; }
   /* The narrow columns take a width below their content, so each is as wide as what it holds. A percentage would say
@@ -1470,6 +1471,7 @@
   .chat .msg .said { color: var(--ink); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
   /* An answer stands under what it answers, a step in for each step down, four at most. */
   .chat .msg { margin-left: calc(var(--depth, 0) * 16px); }
+  .chat .msg[hidden] { display: none; }
   /* One line whatever the width: the date gives way first, so the name and the buttons stay whole. */
   .chat .msg .who { display: flex; align-items: center; min-width: 0; white-space: nowrap; }
   .chat .msg .who .at { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -1483,15 +1485,22 @@
   .gist::before { content: attr(data-gist); }
   .chat .msg .gist { display: none; flex: 1 1 auto; min-width: 0; margin-left: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-weight: 400; }
   .chat .msg[data-folded="true"] .gist { display: block; }
-  /* The actions of a message stand flush right on the line of its author. Under a pointer every one of them shows with
-     the pointer. A touch screen shows the answer and a '...' always, and the '...' gives way to a filled capsule holding
-     every action, as the toolbar of a chat does, until a tap lands anywhere else. */
+  /* The actions of a message stand flush right on the line of its author, in a filled capsule, as the toolbar of a chat
+     holds them. Under a pointer every one of them shows with the pointer. A touch screen shows the answer and a '...'
+     always, and the '...' gives way to the capsule holding every action, until a tap lands anywhere else. */
   .chat .msg .acts { display: inline-flex; flex: none; align-items: center; gap: 1px; margin-left: auto; padding-left: 6px; visibility: hidden; }
   .chat .msg:hover .acts, .chat .msg .acts:focus-within, .chat .msg[data-acts="true"] .acts { visibility: visible; }
   .chat .msg .acts .extra { display: inline-flex; align-items: center; gap: 1px; }
   .chat .msg .acts .moreacts { display: none; }
+  .chat .msg .acts button.iconact { border-radius: 999px; }
+  .chat .msg .acts button.iconact:hover { background: var(--surface); }
+  .chat .msg .acts button.iconact.drop:hover { background: var(--del-bg); }
+  /* Under a pointer they stand in the capsule as they come, held to the height of the line so that it grows nothing. */
+  @media not all and (pointer: coarse) {
+    .chat .msg .acts { margin-top: -2px; margin-bottom: -2px; padding: 0 2px; border: 1px solid var(--rule-strong); border-radius: 999px; background: var(--surface-sunk); box-shadow: var(--shadow); }
+  }
   @media (pointer: coarse) {
-    .chat .msg .acts button.iconact { padding: 3px 6px; border-radius: 999px; }
+    .chat .msg .acts button.iconact { padding: 3px 6px; }
     .chat .msg[data-acts="true"] .acts { padding: 0 2px; border: 1px solid var(--rule-strong); border-radius: 999px; background: var(--surface-sunk); box-shadow: var(--shadow); }
     .chat .msg:not([data-acts="true"]) .acts .moreacts { display: inline-grid; }
     .chat .msg:not([data-acts="true"]) .acts .extra { display: none; }
@@ -3015,7 +3024,8 @@
     );
     // Drawn again only for what moved, so a thread being read keeps its place between two rounds that heard nothing.
     const changed = chat.messages.map((m) => `${m.id}:${(m.edits || []).length}:${Boolean(m.deleted)}:${Boolean(m.pinned)}:${m.report && m.report.at}`);
-    const held = [[...chat.folded], chat.editing && chat.editing.id, chat.reportsSeen];
+    // Folding is no reason to draw a thread again: it hides and shows the lines already drawn (see the fold below).
+    const held = [chat.editing && chat.editing.id, chat.reportsSeen];
     const drawing = JSON.stringify([chat.open, changed, isThread ? null : chat.read, data.viewer, held]);
     if (drawing === chat.drawn) return;
     const atFoot = els.chatrows.scrollHeight - els.chatrows.scrollTop - els.chatrows.clientHeight < 40;
@@ -3026,7 +3036,7 @@
     if (isThread) {
       const messages = threads.get(chat.open);
       drawPins(messages);
-      // Each answer under what it answers, in the order said within each level, and nothing under a folded message.
+      // Each answer under what it answers, in the order said within each level, knowing every message it stands under.
       const known = new Set(messages.map((message) => message.id));
       const under = new Map();
       for (const message of messages) {
@@ -3035,23 +3045,25 @@
         under.get(parent).push(message);
       }
       const placed = [];
-      const pending = [...(under.get(0) || [])].reverse().map((message) => [message, 0]);
+      const pending = [...(under.get(0) || [])].reverse().map((message) => [message, []]);
       while (pending.length) {
-        const [message, depth] = pending.pop();
+        const [message, above] = pending.pop();
         let below = 0;
         for (const reaching = [...(under.get(message.id) || [])]; reaching.length; below += 1) {
           reaching.push(...(under.get(reaching.pop().id) || []));
         }
-        placed.push({ message, depth, below });
-        if (chat.folded.has(message.id)) continue;
-        for (const answer of [...(under.get(message.id) || [])].reverse()) pending.push([answer, depth + 1]);
+        placed.push({ message, above, below });
+        for (const answer of [...(under.get(message.id) || [])].reverse()) pending.push([answer, [...above, message.id]]);
       }
-      for (const { message, depth, below } of placed) {
+      for (const { message, above, below } of placed) {
         const line = document.createElement("div");
         line.className = "msg";
         line.dataset.id = String(message.id);
-        line.style.setProperty("--depth", String(Math.min(depth, 4)));
+        line.style.setProperty("--depth", String(Math.min(above.length, 4)));
         line.dataset.folded = String(chat.folded.has(message.id));
+        // Under a folded message, out of sight: drawn all the same, so that unfolding only shows it.
+        line.dataset.above = above.join(" ");
+        line.hidden = above.some((id) => chat.folded.has(id));
         voiced(line, message.who);
         const who = line.appendChild(document.createElement("div"));
         who.className = "who";
@@ -3066,7 +3078,12 @@
         fold.addEventListener("click", () => {
           if (!chat.folded.delete(message.id)) chat.folded.add(message.id);
           keepChatFolded();
-          drawChat();
+          line.dataset.folded = String(chat.folded.has(message.id));
+          fold.setAttribute("aria-label", chat.folded.has(message.id) ? "Show the answers" : "Hide the answers");
+          // Each answer stays out of sight while any message it stands under is folded.
+          for (const answer of els.chatrows.querySelectorAll(`.msg[data-above~="${message.id}"]`)) {
+            answer.hidden = answer.dataset.above.split(" ").some((id) => chat.folded.has(Number(id)));
+          }
         });
         who.append(spokenBy(message.who));
         const at = who.appendChild(document.createElement("span"));
@@ -3180,16 +3197,17 @@
         }
         shown(words, message.images);
         // A message pinning a report is shown by the report's card alone, its links being the report's own files.
-        const linksShown = message.report ? [] : previews(words, text, message.text);
-        linkDisk(text);
+        const named = message.named || {};
+        const labels = message.report ? new Map() : previews(words, text, message.text, named);
+        linkDisk(text, named);
         // A link shown under the message reads as the label its preview carries, the whole of it said when pointed at.
         // One the message wrote as words of its own keeps them.
         for (const anchor of text.querySelectorAll("a[href^='http'], a.ondisk")) {
           const isDisk = anchor.classList.contains("ondisk");
           const link = isDisk ? new URL(anchor.href).searchParams.get("path") : anchor.href;
-          const index = linksShown.indexOf(link);
-          if (index < 0 || anchor.textContent.trim() !== (isDisk ? link : anchor.getAttribute("href"))) continue;
-          anchor.replaceChildren(`link#${index + 1}`);
+          const label = labels.get(link);
+          if (!label || !label.startsWith("link#") || anchor.textContent.trim() !== (isDisk ? link : anchor.getAttribute("href"))) continue;
+          anchor.replaceChildren(label);
           anchor.classList.add("short");
           anchor.dataset.tip = link;
         }
@@ -3258,7 +3276,10 @@
     ["video", /\.(?:mp4|mov|webm)(?:[?#].*)?$/i],
     ["pdf", /\.pdf(?:[?#].*)?$/i],
   ];
-  const ON_DISK = /(?:^|[\s(`])((?:~|\/)[^\s`()]*\.(?:png|jpe?g|gif|webp|svg|mp4|mov|webm|pdf|md|markdown|txt|html?))(?=$|[\s).,;:`])/gim;
+  // The kinds of file on disk a message shows under it: pictures, videos, PDFs, and the files whose words make a card.
+  const SHOWN_KINDS = "png|jpe?g|gif|webp|svg|mp4|mov|webm|pdf|md|markdown|txt|html?";
+  const ON_DISK = new RegExp(`(?:^|[\\s(\`])((?:~|\\/)[^\\s\`()]*\\.(?:${SHOWN_KINDS}))(?=$|[\\s).,;:\`])`, "gim");
+  const IS_SHOWN = new RegExp(`\\.(?:${SHOWN_KINDS})$`, "i");
   // A path on disk named in a message, in its words or alone in a code span, is a link that opens the file where the
   // page is read: with the application that machine opens its kind with on the desk's own machine (see '/open'), and
   // from another device (a phone on the tailnet) shown or saved there through the desk (see '/file'). Two parts at
@@ -3284,8 +3305,17 @@
     return anchor;
   }
 
-  function linkDisk(text) {
+  function linkDisk(text, named) {
     for (const code of text.querySelectorAll(":not(pre) > code")) {
+      // A file named alone, which the desk found in a folder the message names (see '/chat').
+      const alone = named[code.textContent.trim()];
+      if (alone) {
+        const anchor = diskLink(alone);
+        anchor.replaceChildren(code.cloneNode(true));
+        anchor.dataset.tip = alone;
+        code.replaceWith(anchor);
+        continue;
+      }
       const path = code.textContent.trim();
       if (!new RegExp(`^${ON_DISK_PATH.source}$`).test(path)) continue;
       const anchor = diskLink(path);
@@ -3305,22 +3335,28 @@
   // each time, since the agent naming it may write it again.
   const cards = new Map();
 
-  // The first links of a message shown under it, each labelled `link#N` in the order the message names them, which is
-  // what the words of the message then read for it (see drawChat). Answers the links shown, in that order.
-  function previews(host, text, said) {
+  // The first links of a message shown under it, in the order the message names them, each labelled on its preview:
+  // a file named alone by its name (see '/chat'), any other link `link#N`, which is what the words of the message then
+  // read for it (see drawChat). Answers the label of each link shown.
+  function previews(host, text, said, named) {
     const web = [...text.querySelectorAll("a[href^='http']")].map((anchor) => [anchor.href, anchor.getAttribute("href")]);
     const disk = [...String(said).matchAll(ON_DISK)].map((found) => [found[1], found[1]]);
-    const named = (raw) => (String(said).includes(raw) ? String(said).indexOf(raw) : Infinity);
-    const ordered = [...web, ...disk].sort((one, other) => named(one[1]) - named(other[1]));
-    const links = [...new Map(ordered).keys()].slice(0, PREVIEWS);
-    if (!links.length) return links;
+    const alone = Object.entries(named).filter(([, path]) => IS_SHOWN.test(path)).map(([name, path]) => [path, name]);
+    const at = (raw) => (String(said).includes(raw) ? String(said).indexOf(raw) : Infinity);
+    const ordered = [...web, ...disk, ...alone].sort((one, other) => at(one[1]) - at(other[1]));
+    const links = [...new Map(ordered)].slice(0, PREVIEWS);
+    const labels = new Map();
+    if (!links.length) return labels;
     const shelf = host.appendChild(document.createElement("div"));
     shelf.className = "previews";
-    for (const [index, link] of links.entries()) {
+    let counted = 0;
+    for (const [link, raw] of links) {
+      if (named[raw] === link) labels.set(link, raw);
+      else labels.set(link, `link#${(counted += 1)}`);
       const item = shelf.appendChild(document.createElement("div"));
       item.className = "preview";
       // Labelled on the preview itself: in the first line of a card, in the corner of an image, a video or a page.
-      const label = Object.assign(document.createElement("span"), { className: "linklabel", textContent: `link#${index + 1}` });
+      const label = Object.assign(document.createElement("span"), { className: "linklabel", textContent: labels.get(link) });
       label.dataset.tip = link;
       const src = /^https?:/.test(link) ? link : `file?path=${encodeURIComponent(link)}`;
       const kind = (KINDS.find(([, pattern]) => pattern.test(link)) || ["page"])[0];
@@ -3355,7 +3391,7 @@
         });
       }
     }
-    return links;
+    return labels;
   }
 
   // Opens the chat on the thread a message was said in.
@@ -3370,8 +3406,16 @@
     const message = chat.messages.find((held) => held.id === id);
     if (!message) return;
     chatOn(message.thread);
-    const line = els.chatrows.querySelector(`.msg[data-id="${id}"]`);
+    let line = els.chatrows.querySelector(`.msg[data-id="${id}"]`);
     if (!line) return;
+    // Reached under a folded message, it is unfolded to.
+    if (line.hidden) {
+      for (const above of line.dataset.above.split(" ")) chat.folded.delete(Number(above));
+      keepChatFolded();
+      chat.drawn = null;
+      drawChat();
+      line = els.chatrows.querySelector(`.msg[data-id="${id}"]`);
+    }
     const box = line.getBoundingClientRect();
     const room = els.chatrows.getBoundingClientRect();
     els.chatrows.scrollTop += box.top - room.top - Math.max(0, (room.height - box.height) / 2);

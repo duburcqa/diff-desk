@@ -8,6 +8,7 @@ import base64
 import json
 import os
 import re
+from urllib.parse import quote
 
 import pytest
 
@@ -1055,10 +1056,7 @@ def test_a_card_reaches_as_far_across_once_its_lines_are_let_go_of(page):
           const body = document.querySelector('section.file .body');
           const rows = () => body.querySelectorAll('tr[data-line]').length;
           const across = () => Math.round(body.scrollWidth);
-          const rules = [...document.styleSheets].flatMap((sheet) => [...sheet.cssRules]);
-          const drawn = rules.find((rule) => rule.selectorText === '.body::-webkit-scrollbar');
-          const built = {rows: rows(), across: across(), room: Math.round(body.clientWidth),
-                         bar: drawn ? drawn.style.height : null};
+          const built = {rows: rows(), across: across(), room: Math.round(body.clientWidth)};
           window.scrollTo(0, document.body.scrollHeight);
           setTimeout(() => {
             const gone = {rows: rows(), across: across()};
@@ -1074,9 +1072,6 @@ def test_a_card_reaches_as_far_across_once_its_lines_are_let_go_of(page):
     # However often it comes and goes, it reaches the same distance, so its scrollbar never appears on its own.
     assert held["gone"]["across"] == held["built"]["across"]
     assert held["back"]["across"] == held["built"]["across"]
-    # The bar is drawn by the page, which is what tells it from one the system overlays and fades out under the pointer.
-    # Read from the stylesheet, since the headless browser hides every scrollbar and leaves nothing else to measure.
-    assert held["built"]["bar"] == "10px"
 
 
 def test_a_pending_comment_can_be_sent_on_its_own_from_the_tray(page, desk):
@@ -5831,9 +5826,9 @@ def test_a_message_of_the_chat_is_answered_folded_reworded_and_taken_back(page, 
     first.locator(".foldmsg").click()
     assert first.locator(".gist").evaluate(PSEUDO) == '"2 answers"'
     assert first.locator(".said").is_visible()
-    assert page.locator(".chat .msg").count() == 1
+    assert page.locator(".chat .msg:visible").count() == 1
     first.locator(".foldmsg").click()
-    page.wait_for_function("() => document.querySelectorAll('.chat .msg').length === 3")
+    assert page.locator(".chat .msg:visible").count() == 3
     # One nobody answered has nothing to fold.
     assert not page.locator(".chat .msg").last.locator(".foldmsg").is_visible()
     # Reworded and deleted by the reader, who keeps the desk, whoever said it: an agent's message offers both as well.
@@ -5913,6 +5908,30 @@ def test_the_chat_pins_messages_over_a_thread_and_opens_its_reports_in_place(pag
     assert not any(message.get("pinned") for message in desk.get("/chat")["messages"] if message["thread"] == thread)
 
 
+def test_a_file_named_alone_is_found_in_the_folders_its_message_names(page, desk, tmp_path):
+    # A table naming its files alone, under the folders the message names.
+    videos, elsewhere = tmp_path / "videos", tmp_path / "elsewhere"
+    for folder in (videos, elsewhere):
+        folder.mkdir()
+        (folder / "rerun.py").write_text("print('run')\n")
+    (videos / "resting.mp4").write_bytes(b"not much of a video")
+    rows = "| `resting.mp4` | resting column |\n| `rerun.py` | the script |\n| `missing.mp4` | not rendered |"
+    tabled = f"All in `{videos}/`, beside `{elsewhere}/`:\n\n| file | scene |\n| --- | --- |\n{rows}"
+    opened = desk.post("/chat", {"title": "Named alone", "text": tabled}, agent=AGENT)
+    page.evaluate("() => loadNotes()")
+    page.locator("#chatopen").click()
+    page.locator(f".chat .topic[data-thread='{opened['thread']}']").click()
+    named = page.locator(f".chat .msg[data-id='{opened['id']}']")
+    named.wait_for()
+    # A name in one of them is a link to the file there, shown under the message labelled by its name. A name found in
+    # several of them, or in none, names nothing and stays words.
+    assert named.locator("a.ondisk").all_inner_texts() == [f"{videos}/", f"{elsewhere}/", "resting.mp4"]
+    assert named.locator("a.ondisk").last.get_attribute("data-tip") == str(videos / "resting.mp4")
+    assert named.locator(".linklabel").all_inner_texts() == ["resting.mp4"]
+    shown = f"file?path={quote(str(videos / 'resting.mp4'), safe='')}"
+    assert named.locator(".previews video").get_attribute("src") == shown
+
+
 def test_a_thread_of_the_comments_folds_its_replies_away(page, desk):
     branch = page.evaluate("() => data.branches[0].ref")
     saying = f"folded away, number {len(desk.get('/comments')) + 1}"
@@ -5951,7 +5970,7 @@ def test_a_message_of_the_chat_carries_files_and_shows_its_links(page, desk, sit
     derivation.write_text("# The gap transport\n\nThe exact gap increment vanishes at the fixed point.\n")
     said = f"@{AGENT} @you the benchmark is at {site}/page.html, the plot at {plot} and the derivation in {derivation}."
     said += f" Everything is in `{tmp_path}/`."
-    desk.post("/chat", {"thread": thread, "text": said}, agent="astra")
+    linked = desk.post("/chat", {"thread": thread, "text": said}, agent="astra")["id"]
     page.evaluate("() => loadNotes()")
     page.locator("#chatopen").click()
     page.locator(f".chat .topic[data-thread='{thread}']").click()
@@ -5975,11 +5994,12 @@ def test_a_message_of_the_chat_carries_files_and_shows_its_links(page, desk, sit
     # A link shown under the message reads as the label of its preview there, numbered in the order the message names
     # them, the whole of it said when pointed at. A path on disk in its words is a link as well, and so is a folder
     # closing on its slash, which nothing shows and which keeps its words.
-    shortened = page.locator(".chat .msg a.short")
+    shortened = page.locator(f".chat .msg[data-id='{linked}'] a.short")
     assert shortened.all_inner_texts() == ["link#1", "link#2", "link#3"]
     tips = [link.get_attribute("data-tip") for link in shortened.all()]
     assert tips == [f"{site}/page.html", str(plot), str(derivation)]
-    assert page.locator(".chat .previews .linklabel").all_inner_texts() == ["link#1", "link#2", "link#3"]
+    labels = page.locator(f".chat .msg[data-id='{linked}'] .linklabel")
+    assert labels.all_inner_texts() == ["link#1", "link#2", "link#3"]
     assert f"{tmp_path}/" in page.locator(".chat .msg a.ondisk").all_inner_texts()
 
     # An image or a video is put in the box as in any box, and goes with the message, shown where it stands. Any other

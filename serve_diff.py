@@ -1371,6 +1371,35 @@ def read_chat():
     return [json.loads(line) for line in CHAT.read_text().splitlines() if line.strip()]
 
 
+# A path on disk in a message, as the page reads one (see ON_DISK_PATH there), and a file named alone in a code span.
+DISK_PATH = re.compile(r"(?<![\w:/.~-])((?:~/|/)[\w.@+%~-]+(?:/[\w.@+%~-]+)+/?)")
+FILE_NAMED = re.compile(r"`([\w.@+%~-]+\.[A-Za-z0-9]+)`")
+
+
+def files_named(messages):
+    """The messages of the chat, each naming files by their name alone carrying the path of each, as the disk stands
+    when asked.
+
+    A name stands for the one file of that name in the folders the message names by their path, which is how a table
+    of results names its files under the folder they are all in. A name found in none of them, or in several, names
+    nothing.
+    """
+    for message in messages:
+        names = set(FILE_NAMED.findall(message.get("text") or ""))
+        if not names:
+            continue
+        folders = {pathlib.Path(os.path.expanduser(found)) for found in DISK_PATH.findall(message["text"])}
+        folders = [folder for folder in folders if folder.is_dir()]
+        named = {}
+        for name in names:
+            held = [folder / name for folder in folders if (folder / name).is_file()]
+            if len(held) == 1:
+                named[name] = str(held[0])
+        if named:
+            message["named"] = named
+    return messages
+
+
 def timed_reports(messages):
     """The messages of the chat, each report on disk carrying when its file was last written, in milliseconds, and its
     title, as they stand when asked: an agent writes a report again where it pinned it, and the page marks what changed
@@ -1760,7 +1789,7 @@ class Handler(BaseHTTPRequestHandler):
             "/reviewed": lambda: {"marks": read_ticks()},
             "/progress": lambda: dict(gen_diff_data.COLLECTING),
             "/watching": lambda: {"agents": watching()},
-            "/chat": lambda: {"messages": timed_reports(read_chat())},
+            "/chat": lambda: {"messages": files_named(timed_reports(read_chat()))},
         }
         # What is answered from the arguments it is asked with.
         asked = {
