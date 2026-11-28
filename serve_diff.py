@@ -171,6 +171,7 @@ HERE = pathlib.Path(__file__).parent
 HOME = gen_diff_data.home()
 PAGE = HOME / "diff_desk.html"
 TEMPLATE = HERE / "diff_desk_template.html"
+VENDOR = (HERE / "vendor").resolve()
 DATA = HOME / "diff_data.json"
 NOTES = HOME / "comments.jsonl"
 TICKS = HOME / "reviewed.json"
@@ -1865,7 +1866,7 @@ class Handler(BaseHTTPRequestHandler):
         prefixed = next(
             (
                 (prefix, serving)
-                for prefix, serving in (("/media/", self._kept), ("/report/", self._report))
+                for prefix, serving in (("/media/", self._kept), ("/report/", self._report), ("/vendor/", self._vendor))
                 if path.startswith(prefix)
             ),
             None,
@@ -2367,6 +2368,17 @@ class Handler(BaseHTTPRequestHandler):
             while len(ALIGNED) > ALIGNED_KEPT:
                 ALIGNED.pop(next(iter(ALIGNED)))
         self._json({"files": files})
+
+    def _vendor(self, rest):
+        """A file of the libraries the desk carries, which the page loads only when it needs them: KaTeX and its fonts,
+        for the math a message writes. Kept beside the desk, so a review reads the same with the network gone, and read
+        from that folder alone."""
+        held = (VENDOR / unquote(rest)).resolve()
+        if not held.is_relative_to(VENDOR) or not held.is_file():
+            self._send(404)
+            return
+        kind = mimetypes.guess_type(held.name)[0] or "application/octet-stream"
+        self._send(200, held.read_bytes(), kind)
 
     def _kept(self, file):
         """One file a comment carries, as the page asks for it.

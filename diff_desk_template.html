@@ -1,3 +1,5 @@
+<!doctype html>
+<meta charset="utf-8">
 <title>Genesis Diff Desk</title>
 <script>
   // Everything here is asked for relative to the page, so the page stands under its closing slash: reached as `/path`
@@ -643,7 +645,8 @@
 
   /* Its scrollbar is the browser's, as every other of the page is, drawn in the page's scheme (see ':root'). */
   .body { overflow-x: auto; border-radius: 0 0 7px 7px; }
-  table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 12px; }
+  /* A line of code as tall as its font draws it: the spacing the page inherits is set for prose. */
+  table { width: 100%; border-collapse: collapse; font-family: var(--mono); font-size: 12px; line-height: normal; }
   td { padding: 0 0 0 6px; vertical-align: top; white-space: pre; }
   /* The narrow columns take a width below their content, so each is as wide as what it holds. A percentage would say
      the same in Chrome, but WebKit hands percentage columns a share of a comment row spanning the whole table. */
@@ -976,6 +979,9 @@
     border: 1px solid var(--rule-strong);
   }
   :is(.thread, .talk) .said th { font-weight: 600; background: var(--surface-sunk); }
+  /* Math: within its line, or on a line of its own, wider ones scrolled across rather than spilling out. */
+  :is(.thread, .talk, .chat) .said .math:not([data-drawn]) { font-family: var(--mono); font-size: 0.92em; color: var(--muted); }
+  :is(.thread, .talk, .chat) .said .math.display { display: block; margin: 6px 0; overflow-x: auto; overflow-y: hidden; text-align: center; }
   :is(.thread, .talk) .said :is(th, td).short { white-space: nowrap; }
   :is(.thread, .talk) .said .figure { white-space: nowrap; }
   :is(.thread, .talk) .said tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--surface-sunk) 45%, transparent); }
@@ -1952,6 +1958,13 @@
       background: var(--surface);
     }
     .tabbar .filetabs:not([hidden]) { height: 36px; border-top: 1px solid var(--rule); }
+    /* With no tab in it, or with the keyboard up, there is no row: kept, it was a band of the height of the room the
+       phone keeps at its foot, drawn over the foot of the screen up and the box written in there. That room is kept
+       by the screen itself instead. */
+    .tabbar:not(:has(> :not([hidden]))), html[data-keyboard="true"] .tabbar { display: none; }
+    body.chat-open:not(:has(.tabbar > :not([hidden]))) .chat .say { padding-bottom: calc(8px + env(safe-area-inset-bottom)); }
+    html[data-keyboard="true"] body.chat-open .chat .say { padding-bottom: 8px; }
+    aside, .log[data-open="true"] { padding-bottom: env(safe-area-inset-bottom); }
     .tabbar .ftab[data-current="true"] { box-shadow: inset 0 2px 0 var(--accent); }
     .ftab.threadtab .name { display: flex; align-items: center; gap: 5px; font-family: var(--sans); }
     .ftab.threadtab .name svg { flex: none; width: 13px; height: 13px; color: var(--accent); }
@@ -3115,14 +3128,12 @@
   function drawChat() {
     const threads = chatThreads();
     const isOpen = document.body.classList.contains("chat-open");
-    // Where a thread opened anew is read from: the first word said since the reader last read it, else the latest.
+    // Where a thread opened anew is read from: its latest word. What the reader has read is kept by each browser, and a
+    // phone's app keeps none of a browser's, so a thread read from its first unread word opened such a one at its start.
     let readFrom = null;
     if (isOpen && typeof chat.open === "number" && threads.has(chat.open)) {
       const thread = threads.get(chat.open);
-      if (chat.drawnThread !== chat.open) {
-        const unread = thread.find((message) => !isReader(message.who) && message.id > (chat.read[chat.open] || 0));
-        readFrom = (unread || thread[thread.length - 1]).id;
-      }
+      if (chat.drawnThread !== chat.open) readFrom = thread[thread.length - 1].id;
       chat.read[chat.open] = thread[thread.length - 1].id;
       keepChatRead();
     }
@@ -3380,8 +3391,8 @@
       drawReactions();
       // The latest word is what a thread is opened for, and where a reader at the foot of it stays as it grows. A reader
       // anywhere else is kept on the message they were reading.
-      // A thread opened anew is read from the top of its first unread message, or of its latest: from its foot, a long
-      // message was met by its end. Where all of it fits above the foot, the foot is where it stands.
+      // A thread opened anew stands at its foot, or at the top of its latest message where that is taller than the view:
+      // from its foot, a long message was met by its end.
       if (chat.drawnThread !== chat.open || !place) chat.place = readFrom === null ? { atFoot: true } : { id: String(readFrom), offset: 0 };
       else chat.place = place;
       placeKept.disconnect();
@@ -4706,7 +4717,7 @@
     if (!note || unread(note) || shown || !keptResolved.has(seq)) return;
     keptResolved.delete(seq);
     keptSeen.delete(seq);
-    const anchor = document.elementFromPoint(window.innerWidth / 2, covered + 1);
+    const anchor = diffAt(covered + 1);
     const before = anchor ? anchor.getBoundingClientRect().top : 0;
     for (const row of rows) row.dataset.done = "true";
     if (anchor && anchor.isConnected) window.scrollBy(0, anchor.getBoundingClientRect().top - before);
@@ -5500,6 +5511,58 @@
     }
   }
 
+  // Math as a message writes it: `$$...$$` or `\[...\]` on a line of its own, `$...$` or `\(...\)` within one. A dollar
+  // opening on a space or closing before a figure is money, `$5 and $10`, and code is code.
+  const MATH = /\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)|(?<![\\$\w])\$(?=\S)([^$\n]+?)(?<=\S)\$(?![\w$])/g;
+
+  // The words with each piece of math in them, outside code, put by as a mark `maths` holds the math of.
+  function holdMath(words, maths) {
+    return words
+      .split(/(`[^`\n]*`)/)
+      .map((piece, index) =>
+        index % 2
+          ? piece
+          : piece.replace(MATH, (whole, shown, bracketed, inline, dollared) => {
+              maths.push({ tex: (shown || bracketed || inline || dollared).trim(), isDisplay: Boolean(shown || bracketed) });
+              return `%%MATH${maths.length - 1}%%`;
+            }),
+      )
+      .join("");
+  }
+
+  // KaTeX, loaded from the desk the first time a message writes math (see '/vendor'): the page is one file, and the
+  // library and its fonts are more than every page should carry for the few that need them.
+  let mathLoaded = null;
+  function loadMath() {
+    if (!mathLoaded) {
+      mathLoaded = new Promise((done, fail) => {
+        document.head.append(Object.assign(document.createElement("link"), { rel: "stylesheet", href: "vendor/katex/katex.min.css" }));
+        const script = Object.assign(document.createElement("script"), { src: "vendor/katex/katex.min.js" });
+        script.addEventListener("load", done);
+        script.addEventListener("error", () => {
+          mathLoaded = null;
+          fail(new Error("KaTeX did not load"));
+        });
+        document.head.append(script);
+      });
+    }
+    return mathLoaded;
+  }
+
+  // The math under `host` drawn, its source standing meanwhile, and left standing where it cannot be drawn.
+  function drawMath(host) {
+    loadMath()
+      .then(() => {
+        for (const math of host.querySelectorAll(".math:not([data-drawn])")) {
+          katex.render(math.dataset.tex, math, { displayMode: math.classList.contains("display"), throwOnError: false });
+          math.dataset.drawn = "true";
+        }
+      })
+      .catch(() => {
+        // Not served: the source of the math reads as it was written.
+      });
+  }
+
   function written(host, text) {
     // Comments are written in the markdown a pull request reads, so they are laid out the way it lays them out: a
     // fenced block stays code with its indentation, and the rest is set in paragraphs, lists and tables. Assembled as
@@ -5517,6 +5580,9 @@
       if (after) written(host, after);
       return host;
     }
+    // Math is taken out of the words before they are read as markdown, which would read its underscores and stars as
+    // emphasis, and put back where it stood once they are laid out (see holdMath).
+    const maths = [];
     String(text)
       .split("```")
       .forEach((chunk, index) => {
@@ -5534,8 +5600,17 @@
           host.append(block);
           return;
         }
-        prose(host, spoken(chunk));
+        prose(host, spoken(holdMath(chunk, maths)));
       });
+    if (maths.length) {
+      rewriteText(host, /(%%MATH\d+%%)/, (piece) => {
+        const { tex, isDisplay } = maths[Number(piece.slice(6, -2))];
+        const math = Object.assign(document.createElement("span"), { className: isDisplay ? "math display" : "math", textContent: tex });
+        math.dataset.tex = tex;
+        return math;
+      });
+      drawMath(host);
+    }
     // A mention of someone who has said something on this desk is read in their colour.
     rewriteText(host, /(?<![\w@])(@[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)/, (piece) => {
       const who = mentioned(piece.slice(1));
@@ -7412,17 +7487,23 @@
     return file;
   }
 
-  function takeReadingLine() {
+  // What the diff shows at a height of the screen, to hold the reader's place by. A file head held under the bar stays
+  // there whatever moves under it, so the place is taken just below it, and between two files, or past the last, it is
+  // the next file down, since the diff itself stays put whatever changes inside it.
+  function diffAt(top) {
     const covered = underBar();
-    const main = els.main.getBoundingClientRect();
     const heads = [...els.main.querySelectorAll("section.file > .filehead")];
     const pinned = heads.find((head) => Math.abs(head.getBoundingClientRect().top - covered) < 1);
-    const top = (pinned ? pinned.getBoundingClientRect().bottom : covered) + 2;
-    let node = document.elementFromPoint(main.left + main.width / 2, top);
-    // Between two files, or past the last, the line is the next file down.
-    if (!node || node === els.main || !els.main.contains(node)) {
-      node = [...els.main.querySelectorAll("section.file")].find((card) => card.getBoundingClientRect().bottom > top);
-    }
+    const at = pinned ? Math.max(top, pinned.getBoundingClientRect().bottom + 2) : top;
+    const main = els.main.getBoundingClientRect();
+    const node = document.elementFromPoint(main.left + main.width / 2, at);
+    if (node && node !== els.main && els.main.contains(node)) return node;
+    const cards = [...els.main.querySelectorAll("section.file")];
+    return cards.find((card) => card.getBoundingClientRect().bottom > at) || null;
+  }
+
+  function takeReadingLine() {
+    const node = diffAt(underBar() + 2);
     // Measured on what the key names, so the line found again after a redraw is the very thing measured before it.
     const key = node && lineKey(node);
     const named = key && els.main.querySelector(key);
@@ -8673,7 +8754,7 @@
       const covered = underBar();
       const box = thread ? thread.getBoundingClientRect() : null;
       if (box && box.bottom > covered && box.top < window.innerHeight) return;
-      const anchor = document.elementFromPoint(window.innerWidth / 2, (covered + window.innerHeight) / 2);
+      const anchor = diffAt((covered + window.innerHeight) / 2);
       const before = anchor ? anchor.getBoundingClientRect().top : null;
       letGo();
       if (anchor && anchor.isConnected) window.scrollBy(0, anchor.getBoundingClientRect().top - before);
@@ -9734,7 +9815,8 @@
     document.documentElement.style.setProperty("--foot", `${Math.round(els.tabbar.getBoundingClientRect().height)}px`);
   };
   addEventListener("resize", measureHead);
-  for (const node of [document.querySelector("header"), els.dock, els.tabbar]) new ResizeObserver(measureHead).observe(node);
+  // Measured by their whole box: the room a phone keeps at its foot is padding, which a content box leaves out.
+  for (const node of [document.querySelector("header"), els.dock, els.tabbar]) new ResizeObserver(measureHead).observe(node, { box: "border-box" });
   measureHead();
 
   loadSeen();
