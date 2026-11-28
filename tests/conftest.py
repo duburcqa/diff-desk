@@ -70,6 +70,10 @@ def free_port():
 # The home page the suite's desks start, on a port of its own (see DIFF_DESK_DESKS above).
 os.environ["DIFF_DESK_HOME_PORT"] = str(free_port())
 
+# The resolver of DOIs the suite's desks ask, on a port of its own (see `resolver`).
+DOI_PORT = free_port()
+os.environ["DIFF_DESK_DOI_RESOLVER"] = f"http://127.0.0.1:{DOI_PORT}"
+
 
 @pytest.fixture(scope="session")
 def repo(tmp_path_factory):
@@ -272,6 +276,47 @@ class QuietPage(http.server.SimpleHTTPRequestHandler):
         pass
 
 
+# The citation the resolver gives of the paper the suite names (see Resolver).
+CITED = {
+    "title": "Smoothed Particle Hydrodynamics With Anisotropic Adaptive Spatial Resolution",
+    "container-title": "International Journal for Numerical Methods in Engineering",
+    "author": [
+        {"given": "Yifan", "family": "Zhang"},
+        {"given": "Haonan", "family": "Jiang"},
+        {"given": "Yuan", "family": "Lin"},
+        {"given": "Can", "family": "Huang"},
+    ],
+    "issued": {"date-parts": [[2025, 12, 11]]},
+    "abstract": "<jats:p>Particles resolve space anisotropically.</jats:p>",
+}
+
+
+class Resolver(http.server.BaseHTTPRequestHandler):
+    """doi.org as a program meets it: the citation of a paper when asked for one, and otherwise a redirect to the page
+    of its publisher, which refuses programs as most of them do."""
+
+    def do_GET(self):
+        if self.path == "/10.1002/nme.70206" and "citationstyles" in self.headers.get("Accept", ""):
+            body = json.dumps(CITED).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/vnd.citationstyles.csl+json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+        elif self.path == "/refused":
+            self.send_response(403)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+        else:
+            self.send_response(302)
+            self.send_header("Location", "/refused")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+    def log_message(self, *args):
+        pass
+
+
 class Mounted(http.server.BaseHTTPRequestHandler):
     """What Tailscale does to a page it serves under a path: the path is taken off before the request is forwarded."""
 
@@ -311,6 +356,15 @@ def mounted():
     yield mount
     for server in servers:
         server.shutdown()
+
+
+@pytest.fixture(scope="session")
+def resolver():
+    """The resolver of DOIs the desks ask (see DIFF_DESK_DOI_RESOLVER), answering as doi.org does."""
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", DOI_PORT), Resolver)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield os.environ["DIFF_DESK_DOI_RESOLVER"]
+    server.shutdown()
 
 
 @pytest.fixture

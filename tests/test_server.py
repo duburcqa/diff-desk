@@ -2235,7 +2235,7 @@ def test_the_chat_pins_messages_over_a_thread_and_reports_under_it(desk, tmp_pat
     assert refused["ok"] is False
 
 
-def test_a_link_of_the_chat_is_shown_by_what_it_says_of_itself(desk, site, shot, tmp_path):
+def test_a_link_of_the_chat_is_shown_by_what_it_says_of_itself(desk, site, resolver, shot, tmp_path):
     def ask(route, as_reader=True):
         named = {"Cookie": desk.as_reader()} if as_reader else {"X-Desk-Agent": AGENT}
         with urllib.request.urlopen(urllib.request.Request(f"{desk.url}{route}", headers=named), timeout=30) as answer:
@@ -2249,6 +2249,20 @@ def test_a_link_of_the_chat_is_shown_by_what_it_says_of_itself(desk, site, shot,
         "Energy over five periods",
         f"{site}/plot.png",
     )
+    # A paper by its citation, named by its DOI at the resolver or in the address of its publisher's page, which refuses
+    # to show itself to a program. A link that redirects to a page refusing to show itself is named by where it lands.
+    cited = (
+        "International Journal for Numerical Methods in Engineering",
+        "Smoothed Particle Hydrodynamics With Anisotropic Adaptive Spatial Resolution",
+        "Yifan Zhang, Haonan Jiang, Yuan Lin et al., 2025. Particles resolve space anisotropically.",
+    )
+    for link, shown in (
+        (f"{resolver}/10.1002/nme.70206", cited),
+        (f"{site}/doi/10.1002/nme.70206", cited),
+        (f"{resolver}/moved", ("127.0.0.1", f"{resolver}/refused", None)),
+    ):
+        card = json.loads(ask(f"/unfurl?url={urllib.parse.quote(link)}")[1])
+        assert (card["site"], card["title"], card.get("text")) == shown
     # A pull request as GitHub names it, its state and its author.
     pull = "https://github.com/someone/somewhere/pull/7"
     said = {"title": "Fix the warm start", "state": "closed", "who": "octocat", "merged": "2026-11-27T10:00:00Z"}
