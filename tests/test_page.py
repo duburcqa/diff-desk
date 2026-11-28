@@ -3684,17 +3684,31 @@ def test_a_phone_shows_one_screen_at_a_time_and_goes_back_from_it(phone, desk):
         phone.wait_for_function(f"(gone) => !({SHOWN})[gone]", arg=gone)
 
 
-def test_a_phone_keeps_the_chat_above_its_keyboard(phone):
+def test_a_phone_keeps_the_chat_above_its_keyboard(phone, desk):
+    said = " ".join(["A long word on where things stand."] * 30)
+    thread = desk.post("/chat", {"title": "Keyboard", "text": said}, agent=AGENT)["thread"]
+    for _ in range(3):
+        desk.post("/chat", {"thread": thread, "text": said}, agent=AGENT)
+    phone.evaluate("() => loadNotes()")
     phone.tap("#dockchat")
+    phone.locator(f".chat .topic[data-thread='{thread}']").tap()
     phone.locator("#chattext").wait_for()
+    rows = "document.getElementById('chatrows')"
+    at_foot = f"() => {rows}.scrollHeight - {rows}.scrollTop - {rows}.clientHeight < 2"
+    phone.wait_for_function(at_foot)
     # A phone scrolls what is in sight down by the height of its keyboard: the chat spans what is left in sight, the box
-    # to write in at its foot, and takes the screen again once the keyboard is down.
+    # to write in at its foot, and takes the screen again once the keyboard is down. The reader stays at the foot of the
+    # thread, through the sizes the keyboard reports on its way up, the smallest of which leaves no room at all.
+    phone.tap("#chattext")
     keyboard = 323
     phone.evaluate(
-        """(keyboard) => {
-          const seen = { height: innerHeight - keyboard, offsetTop: keyboard, addEventListener() {} };
-          Object.defineProperty(window, 'visualViewport', { configurable: true, value: seen });
-          fitKeyboard();
+        """async (keyboard) => {
+          for (const height of [innerHeight - keyboard - 300, innerHeight - keyboard]) {
+            const seen = { height, offsetTop: keyboard, addEventListener() {} };
+            Object.defineProperty(window, 'visualViewport', { configurable: true, value: seen });
+            fitKeyboard();
+            await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+          }
         }""",
         keyboard,
     )
@@ -3702,9 +3716,11 @@ def test_a_phone_keeps_the_chat_above_its_keyboard(phone):
     chat, say = phone.locator("#chat").bounding_box(), phone.locator("#chat .say").bounding_box()
     assert (round(chat["y"]), round(chat["y"] + chat["height"])) == (keyboard, height)
     assert round(say["y"] + say["height"]) == height
+    phone.wait_for_function(at_foot)
     phone.evaluate("() => { delete window.visualViewport; fitKeyboard(); }")
     chat, dock = phone.locator("#chat").bounding_box(), phone.locator("#dock").bounding_box()
     assert (round(chat["y"]), round(chat["y"] + chat["height"])) == (round(dock["height"]), height)
+    phone.wait_for_function(at_foot)
 
 
 def test_a_phone_leaves_a_chat_thread_the_way_it_leaves_a_screen(phone, desk):
