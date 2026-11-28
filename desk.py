@@ -30,6 +30,7 @@ desk.py say 3 "..." --on 12                          answer message #12 of the t
 desk.py say --edit 12 "..."  /  say --drop 12        reword or delete message #12, said by you
 desk.py say 3 "Benchmark" --report out/report.html   pin a report under the thread, opened in place in the chat
 desk.py say --pin 12  /  say --unpin 12              pin message #12 over its thread, or take the pin off
+desk.py say --react 12 EYES  /  --unreact 12 EYES   react to message #12 (THUMBS_UP, HEART, EYES, ...), or take it back
 desk.py say --new "title" "..."                      open a thread of the chat
 desk.py say 3 "..." --attach plot.png                say it with an image or a video; name any other file by its path
 """
@@ -531,8 +532,15 @@ def chat(args):
 
 
 def change_message(args):
-    """Reword, delete, pin or unpin a message of the chat, as 'say' is asked to."""
-    if args.pin is not None or args.unpin is not None:
+    """Reword, delete, pin, unpin or react to a message of the chat, as 'say' is asked to."""
+    if args.react or args.unreact:
+        number, content = args.react or args.unreact
+        route, order, done = (
+            "/chat/react",
+            {"id": int(number), "content": content.upper(), "on": bool(args.react)},
+            f"reacted {content.upper()} to" if args.react else f"took {content.upper()} back from",
+        )
+    elif args.pin is not None or args.unpin is not None:
         number = args.pin or args.unpin
         route, order, done = (
             "/chat/pin",
@@ -554,7 +562,7 @@ def change_message(args):
 def say(args):
     """Say something in a thread of the chat, open a new one under a title, or reword or delete a message said."""
     words = list(args.words)
-    if any(number is not None for number in (args.edit, args.drop, args.pin, args.unpin)):
+    if any(number is not None for number in (args.edit, args.drop, args.pin, args.unpin, args.react, args.unreact)):
         change_message(args)
         return
     if not words:
@@ -901,6 +909,8 @@ job.add_argument(
 )
 job.add_argument("--pin", type=int, metavar="N", help="pin message #N over its thread")
 job.add_argument("--unpin", type=int, metavar="N", help="take the pin off message #N")
+job.add_argument("--react", nargs=2, metavar=("N", "KIND"), help="react to message #N: THUMBS_UP, HEART, EYES, ...")
+job.add_argument("--unreact", nargs=2, metavar=("N", "KIND"), help="take your reaction KIND back from message #N")
 job.add_argument(
     "--attach", action="append", metavar="PATH", help="an image or a video the message carries; repeatable"
 )

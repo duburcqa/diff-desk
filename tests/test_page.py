@@ -1408,11 +1408,12 @@ def test_the_settings_are_grouped_and_each_says_what_it_does_when_pointed_at(pag
     page.locator("#settingsopen").click()
     page.wait_for_selector("#settings[data-open='true']")
     groups = page.locator("#settings .group")
-    assert groups.locator("h3").all_text_contents() == ["Diff", "Comments", "GitHub"]
+    assert groups.locator("h3").all_text_contents() == ["Desks", "Diff", "Comments", "GitHub"]
     held = groups.evaluate_all(
         "(all) => all.map((group) => [...group.querySelectorAll('.setting[id]')].map((row) => row.id))"
     )
     assert held == [
+        [],
         ["ctx", "semantic", "hidedeleted", "hidedone"],
         ["hideclosed", "onlyunread", "authorsrow"],
         ["reactnow"],
@@ -3919,8 +3920,10 @@ def test_a_phone_keeps_the_rarer_actions_of_a_message_behind_its_menu(phone, des
     phone.tap("#dockchat")
     phone.tap(f".chat .topic[data-thread='{thread}']")
     acts = phone.locator(".chat .msg .acts").first
-    # The answer, the one used all the time, stands in view, and the rest behind a '...' that gives way to them.
+    # The answer and the reaction, the ones used all the time, stand in view, and the rest behind a '...' that gives
+    # way to them.
     assert acts.locator(".answer").is_visible()
+    assert acts.locator(".reactit").is_visible()
     assert not acts.locator(".edit").is_visible()
     acts.locator(".moreacts").tap()
     assert acts.locator(".edit").is_visible()
@@ -5864,6 +5867,27 @@ def test_a_message_of_the_chat_is_answered_folded_reworded_and_taken_back(page, 
     own.hover()
     own.locator(".acts .drop").click()
     page.wait_for_function("(id) => !document.querySelector(`.chat .msg[data-id='${id}']`)", arg=mine["id"])
+
+
+def test_a_message_of_the_chat_is_reacted_to_from_beside_it(page, desk):
+    opened = desk.post("/chat", {"title": "Reacted to on the page", "text": "the jitter is gone"}, agent=AGENT)
+    desk.cli("say", "--react", str(opened["id"]), "EYES").communicate(timeout=60)
+    page.evaluate("() => loadNotes()")
+    page.locator("#chatopen").click()
+    page.locator(f".chat .topic[data-thread='{opened['thread']}']").click()
+    message = page.locator(f".chat .msg[data-id='{opened['id']}']")
+    message.wait_for()
+    # Shown under the message, who gave it said when pointed at.
+    eyes = message.locator(".reacts:not(.picking) .react[data-content='EYES']")
+    assert eyes.inner_text() == "\U0001f440 1"
+    assert AGENT in eyes.get_attribute("data-tip")
+    # Given from beside the message, picked among them all, and taken back by a press on it.
+    message.hover()
+    message.locator(".acts .reactit").click()
+    message.locator(".reacts.picking .react[data-content='HEART']").click()
+    page.wait_for_selector(f".chat .msg[data-id='{opened['id']}'] .react.mine[data-content='HEART']")
+    message.locator(".react.mine[data-content='HEART']").click()
+    page.wait_for_selector(f".chat .msg[data-id='{opened['id']}'] .react[data-content='HEART']", state="detached")
 
 
 def test_the_chat_pins_messages_over_a_thread_and_opens_its_reports_in_place(page, desk, tmp_path):

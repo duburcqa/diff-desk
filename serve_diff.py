@@ -209,6 +209,7 @@ AUTHORED = (
     "/chat/edit",
     "/chat/drop",
     "/chat/pin",
+    "/chat/react",
 )
 # Who an author recorded in the log can be, apart from an agent and the pull request's own authors: the reader, the
 # pull request as a whole for what a sync brings in, and the desk itself for its own bookkeeping, which wakes nobody.
@@ -2201,6 +2202,36 @@ class Handler(BaseHTTPRequestHandler):
         told()
         self._json({"ok": True})
 
+    def _chat_react(self):
+        """Give or take back a reaction on a message of the chat, as whoever asks, which is anybody's to do.
+
+        Kept as a comment keeps its own, by kind: how many gave it and who.
+        """
+        order = self._body()
+        content = order.get("content")
+        if content not in REACTIONS:
+            self._json({"ok": False, "error": f"no reaction {content}: one of {', '.join(REACTIONS)}"})
+            return
+        with CHANGING:
+            messages = read_chat()
+            found = next((message for message in messages if message["id"] == order.get("id")), None)
+            if found is None or found.get("deleted"):
+                self._json({"ok": False, "error": f"no message #{order.get('id')} to react to"})
+                return
+            reactions = found.setdefault("reactions", {})
+            given = [who for who in (reactions.get(content) or {}).get("by", []) if who != self.author]
+            if order.get("on"):
+                given.append(self.author)
+            if given:
+                reactions[content] = {"count": len(given), "by": given}
+            else:
+                reactions.pop(content, None)
+            if not reactions:
+                del found["reactions"]
+            gen_diff_data.write_whole(CHAT, "".join(json.dumps(message) + "\n" for message in messages))
+        told()
+        self._json({"ok": True})
+
     def _report(self, rest):
         """A file of a report pinned in the chat: the report itself, or anything in the folder it stands in, which is
         what the report reads its pictures and scripts from.
@@ -2389,6 +2420,7 @@ class Handler(BaseHTTPRequestHandler):
             "/chat/edit": self._chat_edit,
             "/chat/drop": self._chat_drop,
             "/chat/pin": self._chat_pin,
+            "/chat/react": self._chat_react,
             "/stop": self._stop,
         }
         serving = routes.get(path)
@@ -3200,19 +3232,29 @@ HOME_APP = {
 
 def home_main():
     """Serve the home page until no desk has been running for a while: it is started by the first desk to come up, and
-    goes once the last one has."""
+    goes once the last one has.
+
+    The tool updated under it, it starts again from the new code, as a desk does: nothing else would, the desks it lists
+    running on.
+    """
     server = Server(("127.0.0.1", HOME_PORT), HomeHandler)
     print(f"diff desk home on http://127.0.0.1:{HOME_PORT}/", flush=True)
+    is_behind = threading.Event()
 
     def linger():
         idle = 0.0
-        while idle < HOME_LINGER:
+        while idle < HOME_LINGER and not is_behind.is_set():
             time.sleep(1)
             idle = 0.0 if running_desks() else idle + 1
+            if gen_diff_data.desk_version() != gen_diff_data.RUNNING:
+                is_behind.set()
         server.shutdown()
 
     threading.Thread(target=linger, daemon=True).start()
     server.serve_forever()
+    server.server_close()
+    if is_behind.is_set():
+        os.execv(sys.executable, [sys.executable, str(HERE / "desk.py"), "home"])
 
 
 if __name__ == "__main__":

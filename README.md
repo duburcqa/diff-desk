@@ -107,12 +107,18 @@ Dropped into an agent's skills directory (`~/.claude/skills/diff-desk/`, `~/.cod
     python3 desk.py say 3 "the jump comes from ..."           # say something in a thread
     python3 desk.py say --new "Contact jitter" "..."          # open one
 
-A watch hears the chat too. A message wakes an agent when it opens a thread, when the agent has spoken in its thread, or when it names the agent as `@name`.
+A watch hears the chat too. A message wakes an agent when it opens a thread, when the agent has spoken in its thread, or when it names the agent as `@name`. A message is reacted to from beside it, with the reactions a comment takes (`say --react N EYES`, `--unreact` to take it back).
+
+## Every desk of the machine
+
+Each desk records itself while it runs, and the first to come up starts a home page on `127.0.0.1:8786` (`DIFF_DESK_HOME_PORT` names another port) that lists every desk running on the machine, each a link to it. The settings of every desk list them too, the home page first. The home page goes once no desk has been running for a while; `desk.py home` starts it by hand.
 
 ## Reading it from a phone
 
     python3 desk.py tailnet           # https://<this machine>.<tailnet>.ts.net/<random path>/
     python3 desk.py tailnet --off
+
+The home page stands beside the desks at `https://<this machine>.<tailnet>.ts.net/diff-desk/`, listing every desk put on the tailnet by its address there, and goes with the last of them. Added to a phone's home screen (Share, then Add to Home Screen in Safari), it opens as an app of its own, with no browser bars, and so does every desk opened from it.
 
 Tailscale serves the running desk over HTTPS at this machine's name on your tailnet, with no port to type, under a path drawn at random, to the devices of the tailnet alone: a device reaches the desk only once given the address, and every desk of the machine has a path of its own beside whatever else the address serves. The path stays the same while the desk stays on the tailnet, so an address kept on a phone keeps working, and taking the desk off and putting it back draws a new one. The desk keeps answering on `127.0.0.1`, and the tailnet reaches it through Tailscale (`tailscale serve`, never `funnel`). A page opened there is the reader's, as one opened on the machine is. `desk.py stop` takes it off the tailnet as well. It is opt-in: the desk never runs Tailscale, not even to look, until `desk.py tailnet` is asked for. It needs Tailscale installed and logged in on both ends.
 

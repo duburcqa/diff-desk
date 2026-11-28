@@ -2142,6 +2142,27 @@ def test_a_message_of_the_chat_answers_another_and_is_reworded_or_deleted_by_its
     assert made not in {message["id"] for message in desk.get("/chat")["messages"]}
 
 
+def test_a_message_of_the_chat_is_reacted_to_by_whoever_reads_it(desk):
+    opened = desk.post("/chat", {"title": "Reacted to", "text": "the jitter is gone"}, agent=AGENT)
+
+    def reactions():
+        return {message["id"]: message for message in desk.get("/chat")["messages"]}[opened["id"]].get("reactions")
+
+    # Given by the reader on the page and by an agent from the command line, kept as a comment keeps its own.
+    assert desk.post("/chat/react", {"id": opened["id"], "content": "HEART", "on": True})["ok"]
+    told = desk.cli("say", "--react", str(opened["id"]), "heart").communicate(timeout=60)[0]
+    assert f"reacted HEART to message #{opened['id']}" in told
+    assert reactions() == {"HEART": {"count": 2, "by": ["you", f"agent:{AGENT}"]}}
+    # Taken back by whoever gave it, the others' left as they were, and gone once nobody holds it.
+    assert desk.post("/chat/react", {"id": opened["id"], "content": "HEART", "on": False})["ok"]
+    assert reactions() == {"HEART": {"count": 1, "by": [f"agent:{AGENT}"]}}
+    desk.cli("say", "--unreact", str(opened["id"]), "HEART").communicate(timeout=60)
+    assert reactions() is None
+    # A reaction is one of those GitHub knows.
+    refused = desk.post("/chat/react", {"id": opened["id"], "content": "SHRUG", "on": True})
+    assert refused["ok"] is False
+
+
 def test_the_chat_pins_messages_over_a_thread_and_reports_under_it(desk, tmp_path):
     opened = desk.post("/chat", {"title": "Pinned and reported", "text": "what to read first"}, agent=AGENT)
     thread = opened["thread"]
