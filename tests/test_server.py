@@ -2104,6 +2104,18 @@ def test_the_chat_holds_threads_between_the_reader_and_the_agents(desk):
     assert "name the thread" in refused.communicate(timeout=60)[0] and refused.returncode != 0
 
 
+def test_words_read_from_standard_input_reach_the_desk_as_written(desk):
+    # Math and money alike, which a shell takes apart in an argument it reads in double quotes.
+    words = "Stalled at **$2.3\\times10^{-9}$**, short of $10^{-11}$, with `$*` and $@.\n\nOn two lines."
+    opened = desk.post("/chat", {"title": "As written", "text": "the residual?"}, agent=AGENT)
+    told = desk.cli("say", str(opened["thread"]), "-").communicate(input=words, timeout=60)[0]
+    said = int(told.split("[")[1].split("]")[0])
+    assert {message["id"]: message for message in desk.get("/chat")["messages"]}[said]["text"] == words
+    made = desk.post("/comments", {"branch": "feature", "path": "sample.py", "line": 9, "side": "new", "text": "why?"})
+    desk.cli("reply", str(made["seq"]), "-").communicate(input=words, timeout=60)
+    assert {row["seq"]: row for row in desk.get("/comments")}[made["seq"]]["replies"][-1]["text"] == words
+
+
 def test_a_message_of_the_chat_answers_another_and_is_reworded_or_deleted_by_its_author_or_the_reader(desk):
     opened = desk.post("/chat", {"title": "Answered in place", "text": "which tolerance?"}, agent=AGENT)
     thread = opened["thread"]

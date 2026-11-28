@@ -173,6 +173,7 @@ class Desk:
                 "DIFF_DESK_PORT": self.url.rsplit(":", 1)[1],
                 "DIFF_DESK_AGENT": agent,
             },
+            stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,
             text=True,
