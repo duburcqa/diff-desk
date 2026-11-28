@@ -5670,19 +5670,26 @@ def test_the_file_list_and_the_chat_are_widened_from_their_edge(page):
     page.locator("#chatopen").click()
     page.locator("#chat .head").wait_for()
 
-    def drag(grip, by):
+    def drag(grip, panel, by):
         box = page.locator(grip).bounding_box()
         x, y = box["x"] + box["width"] / 2, box["y"] + 200
+        diff = page.locator("#main").bounding_box()["width"]
         page.mouse.move(x, y)
         page.mouse.down()
         page.mouse.move(x + by / 2, y)
         page.mouse.move(x + by, y)
+        # While it is dragged the panel follows the pointer over the diff, which keeps its width, so the diff is laid
+        # out again once, when the panel is let go, rather than at every move.
+        page.evaluate("() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))")
+        assert abs(page.locator(panel).bounding_box()["width"] - (start[panel] + abs(by))) <= 2
+        assert page.locator("#main").bounding_box()["width"] == diff
         page.mouse.up()
 
-    files, chat = page.locator("aside").bounding_box()["width"], page.locator("#chat").bounding_box()["width"]
+    start = {panel: page.locator(panel).bounding_box()["width"] for panel in ("aside", "#chat")}
+    files, chat = start["aside"], start["#chat"]
     # Each follows its edge, and the diff between them gives way.
-    drag("#filesgrip", 80)
-    drag("#chatgrip", -100)
+    drag("#filesgrip", "aside", 80)
+    drag("#chatgrip", "#chat", -100)
     widened = page.locator("aside").bounding_box()["width"], page.locator("#chat").bounding_box()["width"]
     assert abs(widened[0] - (files + 80)) <= 2
     assert abs(widened[1] - (chat + 100)) <= 2
