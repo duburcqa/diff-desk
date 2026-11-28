@@ -1521,7 +1521,6 @@
   .chat .card .readall { align-self: center; margin: 0 0 0 auto; padding: 2px 4px; }
   .chat .card .readall svg { width: 12px; height: 12px; transform: rotate(-90deg); transition: transform 0.1s; }
   .chat .card .readall[aria-expanded="true"] svg { transform: none; }
-  /* A file read whole under its card, scrolled in a box of its own so a long one leaves the thread its room. */
   /* Unfolded, a file takes the width of the message, and its first lines give way to it. */
   /* A file on disk takes the width of the message from the first frame, its lines having the room to read: a card of a
      page keeps its measure. */
@@ -1529,9 +1528,13 @@
   .chat .card:has(.cardhead) .words { flex: 1 1 auto; }
   .chat .card:has(.whole) :is(.lines, .words > .text) { display: none; }
   .chat .card .lines { max-width: 100%; }
-  .chat .card .whole { margin-top: 4px; max-height: 60vh; overflow: auto; }
-  .chat .card .whole pre { margin: 0; padding: 6px 8px; border-radius: 4px; }
-  .chat .card .whole pre { margin: 0; font: 11.5px/1.5 var(--mono); white-space: pre; }
+  /* A file read whole under its card stands in the thread at its full length, read as the thread is scrolled: a box
+     scrolling inside the scrolling chat put a third scrollbar beside the chat's and the page's, and a wide table under
+     it. Its long lines wrap, a bar to scroll them across standing at the end of the file, out of reach; a table wider
+     than the message scrolls across in its frame (see '.grid'), its bar right under it. */
+  .chat .card .whole { min-width: 0; margin-top: 4px; }
+  .chat .card .whole pre { margin: 0; padding: 6px 8px; border-radius: 4px; font: 11.5px/1.5 var(--mono); }
+  .chat .card .whole :is(pre, pre code) { white-space: pre-wrap; overflow-wrap: anywhere; }
   .chat .card .whole small { display: block; margin-top: 6px; color: var(--faint); }
   /* The first lines a card says of a file, cut at three. The file read whole under it is its own (see '.whole'). */
   .chat .card .words > .text { color: var(--muted); font-size: 12px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
@@ -3525,7 +3528,11 @@
   const IS_READ = new RegExp(`\\.(?:${READ_KINDS}|md|markdown|txt)$`, "i");
   // The kinds of file on disk a message shows under it: pictures, videos, PDFs, and the files whose words make a card.
   const SHOWN_KINDS = `png|jpe?g|gif|webp|svg|mp4|mov|webm|pdf|md|markdown|txt|html?|${READ_KINDS}`;
-  const ON_DISK = new RegExp(`(?:^|[\\s(\`])((?:~|\\/)[^\\s\`()]*\\.(?:${SHOWN_KINDS}))(?=$|[\\s).,;:\`])`, "gim");
+  const ON_DISK = new RegExp(`(?:^|[\\s(\`])((?:~|\\/)[^\\s\`(){}]*\\.(?:${SHOWN_KINDS}))(?=$|[\\s).,;:\`])`, "gim");
+  // Several files of one folder written as a shell writes them, `/run/{probe.py,run.sh}`: each of them is named.
+  const BRACED = /((?:~|\/)[^\s`(){}]*)\{([^{}\s`]+)\}/g;
+  const BRACED_ALONE = new RegExp(`^${BRACED.source}$`);
+  const unbraced = (said) => String(said).replace(BRACED, (whole, head, items) => items.split(",").map((item) => head + item).join(" "));
   const IS_SHOWN = new RegExp(`\\.(?:${SHOWN_KINDS})$`, "i");
   // A path on disk named in a message, in its words or alone in a code span, is a link that opens the file where the
   // page is read: with the application that machine opens its kind with on the desk's own machine (see '/open'), and
@@ -3564,6 +3571,23 @@
         continue;
       }
       const path = code.textContent.trim();
+      // Several files of one folder: the folder, and each file by its name, a link of its own.
+      const braced = path.match(BRACED_ALONE);
+      if (braced) {
+        const [, head, items] = braced;
+        const shown = document.createElement("code");
+        shown.append(diskLink(head), "{");
+        for (const [index, item] of items.split(",").entries()) {
+          if (index) shown.append(",");
+          const file = diskLink(head + item);
+          file.textContent = item;
+          file.dataset.tip = head + item;
+          shown.append(file);
+        }
+        shown.append("}");
+        code.replaceWith(shown);
+        continue;
+      }
       if (!new RegExp(`^${ON_DISK_PATH.source}$`).test(path)) continue;
       const anchor = diskLink(path);
       anchor.replaceChildren(code.cloneNode(true));
@@ -3587,9 +3611,10 @@
   // read for it (see drawChat). Answers the label of each link shown.
   function previews(host, text, said, named, key) {
     const web = [...text.querySelectorAll("a[href^='http']")].map((anchor) => [anchor.href, anchor.getAttribute("href")]);
-    const disk = [...String(said).matchAll(ON_DISK)].map((found) => [found[1], found[1]]);
+    const words = unbraced(said);
+    const disk = [...words.matchAll(ON_DISK)].map((found) => [found[1], found[1]]);
     const alone = Object.entries(named).filter(([, path]) => IS_SHOWN.test(path)).map(([name, path]) => [path, name]);
-    const at = (raw) => (String(said).includes(raw) ? String(said).indexOf(raw) : Infinity);
+    const at = (raw) => (words.includes(raw) ? words.indexOf(raw) : Infinity);
     const ordered = [...web, ...disk, ...alone].sort((one, other) => at(one[1]) - at(other[1]));
     const links = [...new Map(ordered)].slice(0, PREVIEWS);
     const labels = new Map();

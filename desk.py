@@ -45,6 +45,7 @@ import secrets
 import shlex
 import subprocess
 import sys
+import textwrap
 import time
 import urllib.error
 import urllib.parse
@@ -166,8 +167,31 @@ def reacted(item):
     )
 
 
+# What relays a watch's output to an agent may cut a long line, or a long run of them, and an agent reads what it is
+# shown: words are printed as they were written, line by line and wrapped to this width, and a long message of the chat
+# says up front, where no cut reaches, how long it is and where it is read whole.
+WATCH_WIDTH = 110
+LONG_SAID = 1200
+
+
+def told(text, indent):
+    """Words said, under their heading, as they were written: line by line, each wrapped to the watch's width with the
+    indentation it had."""
+    for line in str(text).splitlines() or [""]:
+        inset = indent + line[: len(line) - len(line.lstrip())]
+        wrapped = textwrap.wrap(
+            line.strip(),
+            WATCH_WIDTH,
+            initial_indent=inset,
+            subsequent_indent=inset,
+            break_long_words=False,
+            break_on_hyphens=False,
+        )
+        for piece in wrapped or [indent]:
+            print(piece.rstrip(), flush=True)
+
+
 def show(note, since=None):
-    text = " ".join(str(note.get("text", "")).split())
     marks = [note.get("state", "open")]
     if note.get("github", "none") != "none":
         marks.append(f"github {note['github']}")
@@ -177,9 +201,8 @@ def show(note, since=None):
         marks.append(f"reactions {held}")
     # Flushed as it goes: a watch that keeps running holds its output in a buffer otherwise, and an agent reading
     # along sees a heading with nothing under it.
-    print(
-        f"[{note['seq']}] {note.get('branch', '?')} {note['path']}:{span(note)} ({note.get('side')}) {text}", flush=True
-    )
+    print(f"[{note['seq']}] {note.get('branch', '?')} {note['path']}:{span(note)} ({note.get('side')})", flush=True)
+    told(note.get("text", ""), "      ")
     print(f"      {' | '.join(marks)}", flush=True)
     carried(note, "      ")
     for index, answer in enumerate(note.get("replies") or []):
@@ -193,7 +216,8 @@ def show(note, since=None):
         # the ones it has already answered. Its own words are never news to it.
         is_news = since is not None and answer.get("event", 0) > since and answer["who"] != f"agent:{AGENT}"
         news = "*" if is_news else " "
-        print(f"     {news}[{index}] {said} {answer['at']}: {' '.join(answer['text'].split())}", flush=True)
+        print(f"     {news}[{index}] {said} {answer['at']}:", flush=True)
+        told(answer["text"], "          ")
         carried(answer, "          ")
         if held := reacted(answer):
             print(f"          reactions {held}", flush=True)
@@ -502,7 +526,10 @@ def spoken(message):
     print(f"chat [{message['thread']}] {message['title']}{opened}", flush=True)
     who = message["who"].removeprefix("agent:")
     answering = f" (answering #{message['on']})" if message.get("on") else ""
-    print(f"      #{message['id']} {who} {message['at']}{answering}: {' '.join(message['text'].split())}", flush=True)
+    text = message["text"]
+    whole = f", {len(text)} characters, `chat {message['thread']}` prints it whole" if len(text) > LONG_SAID else ""
+    print(f"      #{message['id']} {who} {message['at']}{answering}{whole}:", flush=True)
+    told(text, "        ")
     carried(message, "          ")
 
 

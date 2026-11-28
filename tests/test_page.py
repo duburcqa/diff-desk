@@ -6214,11 +6214,21 @@ def test_a_file_named_alone_is_found_in_the_folders_its_message_names(page, desk
     # At its first frame rather than as a dark box.
     shown = f"file?path={quote(str(videos / 'resting.mp4'), safe='')}#t=0.1"
     assert named.locator(".previews video").get_attribute("src") == shown
+    # Several files of one folder written as a shell writes them: the folder and each file a link of its own, and each
+    # file shown under the message.
+    both = f"Both: `{videos}/{{resting.mp4,rerun.py}}`"
+    braced = desk.post("/chat", {"thread": opened["thread"], "text": both}, agent=AGENT)
+    both = page.locator(f".chat .msg[data-id='{braced['id']}']")
+    both.locator(".previewtab").last.wait_for()
+    assert both.locator("code a.ondisk").all_inner_texts() == [f"{videos}/", "resting.mp4", "rerun.py"]
+    assert both.locator("code a.ondisk").last.get_attribute("data-tip") == str(videos / "rerun.py")
+    assert both.locator(".previewtab").all_inner_texts() == ["link#1 resting.mp4", "link#2 rerun.py"]
 
 
 def test_a_file_named_in_the_chat_is_read_whole_from_its_card(page, desk, tmp_path):
     script = tmp_path / "audit_pairs.py"
-    script.write_text("".join(f"def step_{index}():\n    return {index}\n" for index in range(40)))
+    widest = "# " + "a long comment, " * 30 + "and its end\n"
+    script.write_text("".join(f"def step_{index}():\n    return {index}\n" for index in range(40)) + widest)
     opened = desk.post("/chat", {"title": "Read whole", "text": f"The audit: {script}"}, agent=AGENT)
     page.evaluate("() => loadNotes()")
     page.locator("#chatopen").click()
@@ -6235,6 +6245,10 @@ def test_a_file_named_in_the_chat_is_read_whole_from_its_card(page, desk, tmp_pa
     whole.wait_for()
     assert whole.inner_text().strip() == script.read_text().strip()
     assert whole.locator(".hljs-keyword").count() > 0
+    # In the thread at its full length, its long lines wrapped: nothing of it scrolls inside the card, where a bar would
+    # stand beside the chat's or at the end of the file.
+    clipped = "(box) => box.scrollWidth > box.clientWidth + 1 || box.scrollHeight > box.clientHeight + 1"
+    assert not any(box.evaluate(clipped) for box in (card.locator(".whole"), card.locator(".whole pre")))
     # Folded again by the same press.
     card.locator(".readall").click()
     assert card.locator(".whole").count() == 0
