@@ -1458,7 +1458,14 @@
   .chat .previews { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 6px; }
   /* Several previews of a message are tabs over one at a time, the labels then on the tabs rather than on them. */
   .chat .previews.tabbed { gap: 6px; }
-  .chat .previewtabs { display: flex; align-self: stretch; gap: 4px; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--rule); }
+  .chat .previewbar { display: flex; align-items: stretch; align-self: stretch; min-width: 0; border-bottom: 1px solid var(--rule); }
+  .chat .previewtabs { display: flex; flex: 1; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+  /* More tabs than the strip shows: a chevron at each end that has more, which a mouse has no other way to scroll to. */
+  .chat .tabshift { display: none; flex: none; place-items: center; width: 22px; margin-bottom: 1px; padding: 0; color: var(--muted); background: transparent; border: 0; border-radius: 4px; cursor: pointer; }
+  .chat .previewbar[data-overflow="true"] .tabshift { display: grid; }
+  .chat .tabshift:hover { color: var(--accent); background: var(--surface-sunk); }
+  .chat .tabshift:disabled { visibility: hidden; }
+  .chat .tabshift svg { width: 11px; height: 11px; }
   .chat .previewtabs::-webkit-scrollbar { display: none; }
   .chat .previewtab { flex: none; max-width: 240px; margin-bottom: -1px; padding: 4px 8px; overflow: hidden; color: var(--muted); background: transparent; border: 0; border-bottom: 2px solid transparent; font: inherit; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
   .chat .previewtab .tablabel { font-family: var(--mono); font-size: 11px; color: var(--faint); }
@@ -1842,7 +1849,7 @@
     html[data-keyboard="true"] :is(aside, body.chat-open .chat, .log[data-open="true"]) {
       top: max(var(--head), var(--seen-top));
       bottom: auto;
-      height: calc(var(--seen-foot) - max(var(--head), var(--seen-top)) + var(--seen-miss, 0px));
+      height: calc(var(--seen-foot) - max(var(--head), var(--seen-top)));
     }
     .chat .grip { display: none; }
     .log[data-open="true"] { inset: var(--head) 0 var(--foot, 0px); width: auto; max-height: none; border: 0; border-radius: 0; padding: 12px 10px; }
@@ -3581,9 +3588,43 @@
     if (links.length > 1) {
       shelf.classList.add("tabbed");
       const items = [...shelf.querySelectorAll(":scope > .preview")];
+      const bar = document.createElement("div");
+      bar.className = "previewbar";
       const strip = document.createElement("div");
       strip.className = "previewtabs";
       strip.setAttribute("role", "tablist");
+      // The chevrons show where the tabs run past the strip, measured against the whole bar, whose width they leave
+      // alone: measured against the strip, which they narrow, they would come and go as they took their own room.
+      const shifts = [-1, 1].map((way) => {
+        const shift = Object.assign(document.createElement("button"), { type: "button", className: "tabshift" });
+        const path = way < 0 ? "M6.3 2.5 3.8 5l2.5 2.5" : "M3.8 2.5 6.3 5 3.8 7.5";
+        shift.innerHTML = `<svg viewBox="0 0 10 10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
+        shift.setAttribute("aria-label", way < 0 ? "Earlier tabs" : "Later tabs");
+        shift.addEventListener("click", () => strip.scrollBy({ left: way * strip.clientWidth * 0.8, behavior: "smooth" }));
+        return shift;
+      });
+      bar.append(shifts[0], strip, shifts[1]);
+      const reveal = (tab) => {
+        const [room, box] = [strip.getBoundingClientRect(), tab.getBoundingClientRect()];
+        if (box.left < room.left) strip.scrollLeft += box.left - room.left;
+        else if (box.right > room.right) strip.scrollLeft += box.right - room.right;
+      };
+      const ends = () => {
+        bar.dataset.overflow = String(strip.scrollWidth > bar.clientWidth + 1);
+        shifts[0].disabled = strip.scrollLeft < 1;
+        shifts[1].disabled = strip.scrollLeft + strip.clientWidth > strip.scrollWidth - 1;
+      };
+      strip.addEventListener("scroll", ends, { passive: true });
+      // First heard once the bar is laid out, when the tab picked is brought into sight, as a redraw starts the strip
+      // over at its first tab.
+      let isPlaced = false;
+      new ResizeObserver(() => {
+        ends();
+        if (isPlaced) return;
+        isPlaced = true;
+        const picked = strip.querySelector('[aria-selected="true"]');
+        if (picked) reveal(picked);
+      }).observe(bar);
       const pick = (index) => {
         previewPicked.set(key, index);
         for (const [at, item] of items.entries()) item.hidden = at !== index;
@@ -3597,9 +3638,12 @@
         tab.append(Object.assign(document.createElement("span"), { className: "tablabel", textContent: label }));
         if (label !== name) tab.append(` ${name}`);
         tab.dataset.tip = link;
-        tab.addEventListener("click", () => pick(index));
+        tab.addEventListener("click", () => {
+          pick(index);
+          reveal(tab);
+        });
       }
-      shelf.prepend(strip);
+      shelf.prepend(bar);
       pick(Math.min(previewPicked.get(key) || 0, links.length - 1));
     }
     return labels;
@@ -9758,9 +9802,9 @@
   // the page the screens stand on, and scrolls that page to keep the box being written in sight. So the screens are
   // held to what is in sight, by what it leaves of the page above and below it. Measured against the page itself,
   // whose height the keyboard leaves alone, rather than the window's, which a phone gives as what is in sight once the
-  // keyboard is up. Where a fixed box lands on a phone with its keyboard up differs between versions of its browser, so the screen up is
-  // then measured where it landed and stretched or shrunk by what it misses the keyboard by: the foot of what is in
-  // sight is the one figure every version agrees on.
+  // keyboard is up. Where a fixed box stands is never measured back: Safari on an iPhone gives the box of a fixed screen
+  // from the top of what is in sight rather than of the page, which read as a miss as large as the keyboard and pushed
+  // the box to write in down behind it.
   const fitKeyboard = () => {
     const seen = window.visualViewport;
     const page = document.documentElement;
@@ -9769,11 +9813,6 @@
     if (!isOpen) return;
     page.style.setProperty("--seen-top", `${Math.round(seen.offsetTop)}px`);
     page.style.setProperty("--seen-foot", `${Math.round(seen.offsetTop + seen.height)}px`);
-    page.style.setProperty("--seen-miss", "0px");
-    const screen = [els.chat, els.log, document.querySelector("aside")].find((held) => held.getClientRects().length && getComputedStyle(held).position === "fixed");
-    if (!screen) return;
-    const miss = seen.offsetTop + seen.height - screen.getBoundingClientRect().bottom;
-    page.style.setProperty("--seen-miss", `${Math.round(miss)}px`);
   };
   // Asked for with `?layout`, the figures a screen of a phone is laid out by, shown over it as they change: no browser
   // on a desk has the keyboard of a phone, so these are read off the phone itself.
@@ -9788,7 +9827,7 @@
       figures.textContent = [
         `inner ${innerHeight} client ${page.clientHeight} scrollY ${Math.round(scrollY)}`,
         `seen ${Math.round(seen.height)} at ${Math.round(seen.offsetTop)}`,
-        `keyboard ${page.dataset.keyboard} miss ${page.style.getPropertyValue("--seen-miss") || "-"}`,
+        `keyboard ${page.dataset.keyboard} top ${page.style.getPropertyValue("--seen-top") || "-"} foot ${page.style.getPropertyValue("--seen-foot") || "-"}`,
         `head ${page.style.getPropertyValue("--head")} foot ${page.style.getPropertyValue("--foot")}`,
         `chat ${span(els.chat)} say ${span(els.chatsay)} tabs ${span(els.tabbar)}`,
       ].join("\n");
