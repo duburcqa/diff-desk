@@ -888,8 +888,8 @@
   .thread .who .by.them { color: var(--voice, var(--stale)); }
   .thread .who .by.agent { color: var(--voice, var(--accent)); }
   :is(.thread, .talk) .said { flex: 1; min-width: 0; overflow-wrap: anywhere; white-space: normal; color: var(--ink); }
-  .thread .reacts { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
-  .thread .react {
+  :is(.thread, .chat .msg) .reacts { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+  :is(.thread, .chat .msg) .react {
     font: inherit;
     font-size: 11.5px;
     line-height: 18px;
@@ -900,11 +900,11 @@
     color: var(--muted);
     cursor: pointer;
   }
-  .thread .react:hover:not(:disabled) { border-color: var(--accent); }
-  .thread .react.mine { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); }
+  :is(.thread, .chat .msg) .react:hover:not(:disabled) { border-color: var(--accent); }
+  :is(.thread, .chat .msg) .react.mine { border-color: var(--accent); background: var(--accent-soft); color: var(--ink); }
   .thread .react.owed { border-style: dashed; }
   button.tiny.reactadd { font-size: 12px; }
-  .thread .react:disabled { cursor: default; }
+  :is(.thread, .chat .msg) .react:disabled { cursor: default; }
   /* What is said reads as text set in blocks: the first paragraph runs on from the name that opens it, and every block
      after it starts on a line of its own, a little apart from the one above. */
   :is(.thread, .talk) .said p { margin: 6px 0 0; }
@@ -2673,6 +2673,19 @@
       await loadNotes();
       render();
     };
+    reactionsOf(item, host, live, react);
+    if (!live) return null;
+    const add = document.createElement("button");
+    add.className = "tiny reactadd";
+    add.textContent = "\u{263A}+";
+    add.dataset.tip = "React";
+    add.addEventListener("click", () => pickReaction(item, host, react));
+    return add;
+  }
+
+  // The reactions given to a remark, a reply or a message of the chat, chips under its words, each given or taken
+  // back by `react` when pressed.
+  function reactionsOf(item, host, live, react) {
     const row = document.createElement("div");
     row.className = "reacts";
     for (const [content, emoji] of REACTIONS) {
@@ -2695,35 +2708,30 @@
       row.append(chip);
     }
     if (row.childElementCount) host.append(row);
-    if (!live) return null;
-    const add = document.createElement("button");
-    add.className = "tiny reactadd";
-    add.textContent = "\u{263A}+";
-    add.dataset.tip = "React";
-    add.addEventListener("click", () => {
-      // A second press puts the picker away again.
-      const open = host.querySelector(":scope > .reacts.picking");
-      if (open) return open.remove();
-      const picker = document.createElement("div");
-      picker.className = "reacts picking";
-      for (const [content, emoji] of REACTIONS) {
-        const held = (item.reactions || {})[content];
-        const choice = document.createElement("button");
-        choice.className = held && held.by.some(isReader) ? "react mine" : "react";
-        choice.dataset.content = content;
-        choice.textContent = emoji;
-        choice.addEventListener("click", () => react(content, !(held && held.by.some(isReader))));
-        picker.append(choice);
-      }
-      const shut = document.createElement("button");
-      shut.className = "react";
-      shut.textContent = "\u00d7";
-      shut.dataset.tip = "Close";
-      shut.addEventListener("click", () => picker.remove());
-      picker.append(shut);
-      host.append(picker);
-    });
-    return add;
+  }
+
+  // Every reaction to pick from, under `host`, each given or taken back by `react`. A second press puts it away.
+  function pickReaction(item, host, react) {
+    const open = host.querySelector(":scope > .reacts.picking");
+    if (open) return open.remove();
+    const picker = document.createElement("div");
+    picker.className = "reacts picking";
+    for (const [content, emoji] of REACTIONS) {
+      const held = (item.reactions || {})[content];
+      const choice = document.createElement("button");
+      choice.className = held && held.by.some(isReader) ? "react mine" : "react";
+      choice.dataset.content = content;
+      choice.textContent = emoji;
+      choice.addEventListener("click", () => react(content, !(held && held.by.some(isReader))));
+      picker.append(choice);
+    }
+    const shut = document.createElement("button");
+    shut.className = "react";
+    shut.textContent = "\u00d7";
+    shut.dataset.tip = "Close";
+    shut.addEventListener("click", () => picker.remove());
+    picker.append(shut);
+    host.append(picker);
   }
 
   function shown(host, images, isPreviewing = true) {
@@ -3030,7 +3038,7 @@
       })),
     );
     // Drawn again only for what moved, so a thread being read keeps its place between two rounds that heard nothing.
-    const changed = chat.messages.map((m) => `${m.id}:${(m.edits || []).length}:${Boolean(m.deleted)}:${Boolean(m.pinned)}:${m.report && m.report.at}`);
+    const changed = chat.messages.map((m) => `${m.id}:${(m.edits || []).length}:${Boolean(m.deleted)}:${Boolean(m.pinned)}:${m.report && m.report.at}:${JSON.stringify(m.reactions || {})}`);
     // Folding is no reason to draw a thread again: it hides and shows the lines already drawn (see the fold below).
     const held = [chat.editing && chat.editing.id, chat.reportsSeen];
     const drawing = JSON.stringify([chat.open, changed, isThread ? null : chat.read, data.viewer, held]);
@@ -3104,6 +3112,12 @@
         const gist = who.appendChild(document.createElement("span"));
         gist.className = "gist";
         gist.dataset.gist = plural(below, "answer");
+        // A reaction is given or taken back by whoever reads the message, as one is on a comment.
+        const reactTo = async (content, on) => {
+          const outcome = await post("chat/react", { id: message.id, content, on });
+          if (!outcome.ok) announce("reaction", `#${message.id}`, outcome.error || "the desk refused it");
+          await loadNotes();
+        };
         // What a message can be asked to do: answered and pinned by anyone, reworded and deleted by whoever said it and
         // by the reader, who keeps the desk. A touch screen keeps the rest behind a '...' (see '.acts .extra').
         const acts = who.appendChild(document.createElement("span"));
@@ -3121,6 +3135,8 @@
             drawAnswering();
             els.chattext.focus();
           });
+          // Reacting stands beside answering, a touch screen keeping both in reach.
+          act(acts, "reactit", "React", () => pickReaction(message, line, reactTo));
           line.dataset.acts = String(chat.actsOut.has(message.id));
           act(acts, "moreacts", "More", () => {
             chat.actsOut.add(message.id);
@@ -3230,6 +3246,7 @@
           });
           return anchor;
         });
+        reactionsOf(message, line, true, reactTo);
         els.chatrows.append(line);
       }
       // The latest word is what a thread is opened for, and where a reader at the foot of it stays as it grows.
@@ -3712,6 +3729,7 @@
     pinit: '<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g transform="rotate(45 7 7)"><path d="M5.3 1.6h3.4l-.4 4.5 2.3 2.4H3.4l2.3-2.4z"/><path d="M7 8.5v4.4"/></g></svg>',
     edit: '<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2.5 11.5 4.5 5 11H3V9z"/></svg>',
     whisperon: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13H15A3 3 0 0 0 18 10V6A3 3 0 0 0 15 3H5A3 3 0 0 0 2 6V10A3 3 0 0 0 5 13H6.6" stroke-dasharray="2.041 2.1"/><path d="M10.8 13H10L6.5 16.8V13H5.8"/><path d="M6.15 8h1.2M9.4 8h1.2M12.65 8h1.2"/></svg>',
+    reactit: '<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="5.6"/><path d="M4.8 8.3a2.7 2.7 0 0 0 4.4 0"/><path d="M5.2 5.4v.3M8.8 5.4v.3"/></svg>',
     moreacts: '<svg viewBox="0 0 14 14" fill="currentColor" aria-hidden="true"><circle cx="3" cy="7" r="1.15"/><circle cx="7" cy="7" r="1.15"/><circle cx="11" cy="7" r="1.15"/></svg>',
     copy: '<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="4.6" y="1.6" width="7.8" height="9.8" rx="1.6"/><path d="M9.4 12.4H3.2a1.6 1.6 0 0 1-1.6-1.6V4.2"/></svg>',
     unpin: '<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" aria-hidden="true"><path d="M4 4l6 6M10 4l-6 6"/></svg>',

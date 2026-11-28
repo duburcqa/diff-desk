@@ -310,7 +310,8 @@ def desk_version():
     """
     here = pathlib.Path(__file__).parent
     said = hashlib.sha1()
-    for name in ("diff_desk_template.html", "gen_diff_data.py", "serve_diff.py", "desk.py", "semantic.py"):
+    pages = ("diff_desk_template.html", "home_template.html")
+    for name in (*pages, "gen_diff_data.py", "serve_diff.py", "desk.py", "semantic.py"):
         held = here / name
         said.update(held.read_bytes() if held.exists() else b"")
     return said.hexdigest()[:12]

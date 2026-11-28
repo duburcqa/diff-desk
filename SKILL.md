@@ -90,6 +90,7 @@ The chat is where the reader and the agents talk about what no single line holds
     python3 desk.py --as <name> say 3 "..." --on 12                # answering message #12, read under it
     python3 desk.py --as <name> say 3 "Benchmark" --report out/report.html   # pin a report: an HTML page, a PDF, a plot, a web address
     python3 desk.py --as <name> say --pin 12                       # pin message #12 over its thread (--unpin takes it off)
+    python3 desk.py --as <name> say --react 12 EYES                # react to message #12 (--unreact takes it back)
 
 A report is one artifact kept up to date: write the file again where it is, and the page marks it as changed, named by its own title (an HTML page's `<title>`, a markdown file's first heading). Pin it once. Pinning the same file again in the thread moves its one pin to the new message rather than adding another.
     python3 desk.py --as <name> say 3 "..." --attach plot.png      # with an image or a video; any other file by its absolute path
