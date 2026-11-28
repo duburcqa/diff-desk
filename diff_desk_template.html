@@ -1465,6 +1465,8 @@
   .chat .topic small { color: var(--muted); font-size: 11.5px; }
   .chat .topic .dot { top: 8px; right: 8px; }
   .chat .msg { padding-left: 10px; border-left: 2px solid currentColor; }
+  .chat .earlier { display: block; width: 100%; margin-bottom: 8px; padding: 6px; color: var(--muted); background: transparent; border: 0; border-bottom: 1px solid var(--rule); font: inherit; font-size: 12px; cursor: pointer; }
+  .chat .earlier:hover { color: var(--accent); }
   .chat .msg.you { color: var(--add-ink); }
   .chat .msg.agent { color: var(--voice, var(--accent)); }
   .chat .msg.them { color: var(--voice, var(--stale)); }
@@ -1521,8 +1523,10 @@
   .chat .card .readall[aria-expanded="true"] svg { transform: none; }
   /* A file read whole under its card, scrolled in a box of its own so a long one leaves the thread its room. */
   /* Unfolded, a file takes the width of the message, and its first lines give way to it. */
-  .chat .card:has(.whole) { max-width: 100%; }
-  .chat .card:has(.whole) .words { flex: 1 1 auto; }
+  /* A file on disk takes the width of the message from the first frame, its lines having the room to read: a card of a
+     page keeps its measure. */
+  .chat .card:has(.cardhead) { align-self: stretch; max-width: 100%; }
+  .chat .card:has(.cardhead) .words { flex: 1 1 auto; }
   .chat .card:has(.whole) :is(.lines, .words > .text) { display: none; }
   .chat .card .lines { max-width: 100%; }
   .chat .card .whole { margin-top: 4px; max-height: 60vh; overflow: auto; }
@@ -2308,7 +2312,7 @@
   // being opened), and per thread the last message the reader has had on screen, kept in this browser.
   // `folded` holds the messages the reader folded, `answering` the message the box answers, `editing` the message being
   // reworded and its draft: each outlives the redraws a thread goes through while it is read.
-  const chat = { messages: [], open: null, read: {}, drawn: null, drawnThread: null, folded: new Set(), answering: null, editing: null, actsOut: new Set(), reportsSeen: {}, place: null };
+  const chat = { messages: [], open: null, read: {}, drawn: null, drawnThread: null, folded: new Set(), answering: null, editing: null, actsOut: new Set(), reportsSeen: {}, place: null, shown: 0, order: [] };
   // A selection is a span of rendered rows, held as the row order within the file rather than as line numbers on one
   // side, which is what lets one range cover removed and added lines together.
   const sel = { path: null, from: null, to: null };
@@ -3158,9 +3162,30 @@
   // A message growing as what it shows lands moves everything under it, which the place held puts back.
   const placeKept = new ResizeObserver(holdChatPlace);
 
+  // A long thread is drawn from its foot: building and laying out every message of one is what opening it costs, and a
+  // thread is opened for its latest words. The messages above are built as the reader scrolls up to them, or reaches
+  // one of them, the place held on the message being read.
+  const CHAT_SHOWN = 60;
+  function showEarlier() {
+    chat.shown += CHAT_SHOWN;
+    drawChat();
+  }
+  const earlierSeen = new IntersectionObserver((entries) => {
+    if (entries.some((entry) => entry.isIntersecting)) showEarlier();
+  }, { root: els.chatrows, rootMargin: "600px 0px 0px 0px" });
+
+  // Draws the open thread back to the message given, when it stands above the ones drawn.
+  function drawChatTo(id) {
+    const at = chat.order.indexOf(id);
+    if (at < 0 || chat.order.length - at <= chat.shown) return;
+    chat.shown = chat.order.length - at + CHAT_SHOWN;
+    drawChat();
+  }
+
   function drawChat() {
     const threads = chatThreads();
     const isOpen = document.body.classList.contains("chat-open");
+    if (chat.drawnThread !== chat.open) chat.shown = CHAT_SHOWN;
     // Where a thread opened anew is read from: its latest word. What the reader has read is kept by each browser, and a
     // phone's app keeps none of a browser's, so a thread read from its first unread word opened such a one at its start.
     let readFrom = null;
@@ -3216,7 +3241,7 @@
     const changed = chat.messages.map((m) => `${m.id}:${(m.edits || []).length}:${Boolean(m.deleted)}:${Boolean(m.pinned)}:${m.report && m.report.at}`);
     // Folding is no reason to draw a thread again: it hides and shows the lines already drawn (see the fold below).
     const held = [chat.editing && chat.editing.id, chat.reportsSeen];
-    const drawing = JSON.stringify([chat.open, changed, isThread ? null : chat.read, data.viewer, held]);
+    const drawing = JSON.stringify([chat.open, changed, isThread ? null : chat.read, data.viewer, held, chat.shown]);
     if (drawing === chat.drawn) {
       drawReactions();
       return;
@@ -3249,7 +3274,19 @@
         placed.push({ message, above, below });
         for (const answer of [...(under.get(message.id) || [])].reverse()) pending.push([answer, [...above, message.id]]);
       }
-      for (const { message, above, below } of placed) {
+      // Drawn from its foot, the messages above the ones shown built as the reader scrolls up to them (see CHAT_SHOWN).
+      chat.order = placed.map(({ message }) => message.id);
+      const shownFrom = Math.max(0, placed.length - chat.shown);
+      earlierSeen.disconnect();
+      if (shownFrom) {
+        const earlier = els.chatrows.appendChild(document.createElement("button"));
+        earlier.type = "button";
+        earlier.className = "earlier";
+        earlier.textContent = `${shownFrom} earlier message${shownFrom === 1 ? "" : "s"}`;
+        earlier.addEventListener("click", showEarlier);
+        earlierSeen.observe(earlier);
+      }
+      for (const { message, above, below } of placed.slice(shownFrom)) {
         const line = document.createElement("div");
         line.className = "msg";
         line.dataset.id = String(message.id);
@@ -3751,6 +3788,7 @@
     const message = chat.messages.find((held) => held.id === id);
     if (!message) return;
     chatOn(message.thread);
+    drawChatTo(id);
     let line = els.chatrows.querySelector(`.msg[data-id="${id}"]`);
     if (!line) return;
     // Reached under a folded message, it is unfolded to.
@@ -7313,6 +7351,7 @@
     if (hit.chat) {
       // A hit in the chat opens it on its thread, and puts the message in view in the chat alone.
       chatOn(hit.thread);
+      drawChatTo(hit.id);
       const words = chatHitAt(hit);
       if (!words) return;
       words.classList.add("hit");

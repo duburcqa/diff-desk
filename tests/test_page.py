@@ -5975,6 +5975,43 @@ def test_a_chat_thread_drawn_again_keeps_the_reader_where_they_were(page, desk, 
     assert page.evaluate(standing) == before
 
 
+def test_a_long_chat_thread_is_built_from_its_foot_as_it_is_read(page, desk):
+    opened = desk.post("/chat", {"title": "A long one", "text": "the first word"}, agent=AGENT)
+    for line in range(129):
+        desk.post("/chat", {"thread": opened["thread"], "text": f"word {line}"}, agent=AGENT)
+    page.evaluate("() => loadNotes()")
+    page.locator("#chatopen").click()
+    page.locator(f".chat .topic[data-thread='{opened['thread']}']").click()
+    page.wait_for_selector(".chat .msg")
+    # Its latest words alone, which is what it is opened for, and what stands above them said.
+    drawn = page.locator(".chat .msg")
+    assert drawn.count() == 60
+    assert drawn.last.locator(".said").inner_text() == "word 128"
+    assert page.locator(".chat .earlier").inner_text() == "70 earlier messages"
+    # Scrolled up to, the earlier ones are built in their turn, the message being read left where it stood.
+    read = """() => {
+      const rows = document.getElementById('chatrows');
+      rows.scrollTop = 0;
+      const room = rows.getBoundingClientRect();
+      const lines = [...document.querySelectorAll('.chat .msg')];
+      const line = lines.find((msg) => msg.getBoundingClientRect().bottom > room.top);
+      return [line.dataset.id, line.getBoundingClientRect().top - room.top];
+    }"""
+    offset = """(id) => document.querySelector(`.chat .msg[data-id='${id}']`).getBoundingClientRect().top
+      - document.getElementById('chatrows').getBoundingClientRect().top"""
+    for count in (120, 130):
+        line, top = page.evaluate(read)
+        page.wait_for_function("(count) => document.querySelectorAll('.chat .msg').length === count", arg=count)
+        assert abs(page.evaluate(offset, line) - top) < 1
+    assert page.locator(".chat .earlier").count() == 0
+    # Reached from elsewhere, a message above the ones built is built with them, and shown.
+    page.evaluate("() => { chat.open = null; drawChat(); }")
+    page.evaluate("(id) => reachMessage(id)", opened["id"])
+    first = page.locator(f".chat .msg[data-id='{opened['id']}']")
+    assert first.locator(".said").inner_text() == "the first word"
+    assert first.is_visible()
+
+
 def test_a_chat_thread_opens_on_its_latest_word(page, desk):
     opened = desk.post("/chat", {"title": "Read from its latest word", "text": "the first word"}, agent=AGENT)
     for line in range(6):
@@ -6188,6 +6225,9 @@ def test_a_file_named_in_the_chat_is_read_whole_from_its_card(page, desk, tmp_pa
     page.locator(f".chat .topic[data-thread='{opened['thread']}']").click()
     card = page.locator(f".chat .msg[data-id='{opened['id']}'] .card")
     card.locator(".readall").wait_for()
+    # Across the width of the message, its lines having the room to read.
+    room = page.locator(f".chat .msg[data-id='{opened['id']}'] .previews").bounding_box()["width"]
+    assert abs(card.bounding_box()["width"] - room) < 1
     # Shown by its first lines, and unfolded in place, whole and coloured as its kind, without being saved.
     assert card.locator(".lines").inner_text().startswith("def step_0():")
     card.locator(".readall").click()
