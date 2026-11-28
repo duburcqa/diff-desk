@@ -295,6 +295,12 @@ ISSUE_SAYS = "{title, state, who: .user.login, merged: .pull_request.merged_at}"
 # How much of a page is read for what it says of itself, and how long it is waited for: its head is all that is wanted.
 PAGE_READ = 512 * 1024
 PAGE_WAIT = 5.0
+# A paper named by its DOI, at doi.org or in the address of its publisher's page, which most publishers refuse to show a
+# program: the resolver says what it is, asked for its citation rather than its page.
+DOI_RESOLVER = os.environ.get("DIFF_DESK_DOI_RESOLVER", "https://doi.org")
+DOI = re.compile(r"\b(10\.\d{4,9}/[^\s?#]+)")
+# The authors a paper's card names before saying there are more.
+CITED_AUTHORS = 3
 # The most GitHub takes of each kind. What it takes of a video is the account's own allowance, which cannot be known
 # before asking, so this is the generous bound and GitHub refuses the rest.
 CAPS = {"image": 10 * 1024 * 1024, "video": 100 * 1024 * 1024}
@@ -1595,16 +1601,27 @@ def github_card(url, owner, repo, kind, ident):
 
 
 def page_card(url):
-    """A page by the title, the words and the image it gives of itself, or by its address where it gives nothing."""
-    site = urlparse(url).hostname or url
+    """A page by the title, the words and the image it gives of itself, a paper by its citation, or by the address it
+    leads to where it gives nothing: a link that redirects is named by where it lands."""
+    named = DOI.search(unquote(urlparse(url).path))
+    is_resolver = urlparse(url).hostname in ("doi.org", "dx.doi.org") or url.startswith(f"{DOI_RESOLVER}/")
+    if named and is_resolver:
+        return doi_card(url, named.group(1)) or {"url": url, "site": urlparse(url).hostname, "title": url}
+    landed, head = url, None
     request = urllib.request.Request(url, headers={"User-Agent": "diff-desk", "Accept": "text/html"})
     try:
         with urllib.request.urlopen(request, timeout=PAGE_WAIT) as answer:
-            if answer.headers.get_content_type() != "text/html":
-                return {"url": url, "site": site, "title": url}
-            head = answer.read(PAGE_READ).decode(answer.headers.get_content_charset() or "utf-8", errors="replace")
+            landed = answer.url
+            if answer.headers.get_content_type() == "text/html":
+                head = answer.read(PAGE_READ).decode(answer.headers.get_content_charset() or "utf-8", errors="replace")
+    except urllib.error.HTTPError as refused:
+        landed = refused.url or url
     except (urllib.error.URLError, OSError, ValueError):
-        return {"url": url, "site": site, "title": url}
+        # Unreachable, it is named by its address, below.
+        pass
+    site = urlparse(landed).hostname or landed
+    if head is None:
+        return (named and doi_card(url, named.group(1))) or {"url": url, "site": site, "title": landed}
     says = PageSays()
     says.feed(head)
     meta = says.meta
@@ -1617,6 +1634,36 @@ def page_card(url):
     if meta.get("og:image"):
         card["image"] = urljoin(url, meta["og:image"])
     return card
+
+
+def doi_card(url, doi):
+    """A paper by the citation its DOI resolves to: its title, its journal, its authors and year, and the start of its
+    abstract. Nothing where the resolver does not know it."""
+    request = urllib.request.Request(
+        f"{DOI_RESOLVER}/{doi}",
+        headers={"User-Agent": "diff-desk", "Accept": "application/vnd.citationstyles.csl+json"},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=PAGE_WAIT) as answer:
+            said = json.loads(answer.read(PAGE_READ))
+    except (urllib.error.URLError, OSError, ValueError):
+        return None
+    authors = [
+        " ".join(filter(None, (who.get("given"), who.get("family")))) or who.get("literal", "")
+        for who in said.get("author") or ()
+    ]
+    named = ", ".join(authors[:CITED_AUTHORS]) + (" et al." if len(authors) > CITED_AUTHORS else "")
+    year = (((said.get("issued") or {}).get("date-parts") or [[None]])[0] or [None])[0]
+    by = ", ".join(str(part) for part in (named, year) if part)
+    # The abstract is marked up as the publisher sends it, its heading included, which the card has no use for.
+    abstract = re.sub(r"<[^>]+>", " ", re.sub(r"<jats:title>.*?</jats:title>", "", said.get("abstract") or ""))
+    journal = said.get("container-title") or said.get("publisher") or "doi.org"
+    return {
+        "url": url,
+        "site": journal[0] if isinstance(journal, list) else journal,
+        "title": " ".join(str(said.get("title") or doi).split()),
+        "text": " ".join(f"{by}. {abstract}".split())[:300] if by else " ".join(abstract.split())[:300],
+    }
 
 
 def pin_report(said, source, thread):
