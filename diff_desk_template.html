@@ -1087,6 +1087,22 @@
   .thread.found { outline: 2px solid var(--accent); outline-offset: 1px; }
   body.hide-done .file[data-done="true"][data-reveal="true"] { display: block; }
 
+  /* A button that deletes is a pill of the height of the ones beside it, drawn in the colour of what is removed, its
+     cross drawn rather than typed so that it stands at the centre whatever the font, and filled with that colour under
+     the pointer. Pinned to the line height every other pill is drawn at, which is what it is measured against. */
+  button.tiny.drop {
+    display: inline-grid;
+    place-items: center;
+    height: 14px;
+    margin-left: auto;
+    padding: 0 7px;
+    color: var(--del-ink);
+    border-color: color-mix(in srgb, var(--del-ink) 55%, transparent);
+    transition: border-color 0.12s, background-color 0.12s;
+  }
+  button.tiny.drop:hover { color: var(--del-ink); border-color: var(--del-ink); background: var(--del-bg); }
+  button.tiny.drop svg { width: 6px; height: 6px; }
+
   .log {
     position: fixed;
     right: 20px;
@@ -1573,7 +1589,6 @@
   button.iconact { display: inline-grid; place-items: center; flex: none; padding: 2px 4px; color: var(--faint); background: transparent; border: 0; border-radius: 4px; cursor: pointer; vertical-align: middle; }
   button.iconact:hover, button.iconact[aria-pressed="true"] { color: var(--accent); }
   button.iconact svg { width: 13px; height: 13px; }
-  button.iconact.whisperon svg { width: 15px; height: 15px; margin: -1px; }
   button.iconact.drop, button.iconact.drop:hover { color: var(--del-ink); }
   button.iconact.drop:hover { background: var(--del-bg); }
   .chat .msg .said.gone { color: var(--faint); font-style: italic; }
@@ -1886,7 +1901,6 @@
     /* Each icon a fingertip wide. */
     button.iconact { padding: 6px; }
     button.iconact svg { width: 16px; height: 16px; }
-    button.iconact.whisperon svg { width: 18px; height: 18px; }
     /* A reply box nobody is writing in shares its row with the button closing the thread, the rest of its buttons
        showing once words or a file are in it. Kept open by what it holds rather than by the keyboard alone: a tap on
        one of its buttons takes the keyboard away before the tap lands. */
@@ -4028,7 +4042,6 @@
     answer: '<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 3 2 6.5 5.5 10"/><path d="M2 6.5h6.5a3.5 3.5 0 0 1 3.5 3.5v1"/></svg>',
     pinit: '<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><g transform="rotate(45 7 7)"><path d="M5.3 1.6h3.4l-.4 4.5 2.3 2.4H3.4l2.3-2.4z"/><path d="M7 8.5v4.4"/></g></svg>',
     edit: '<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 2.5 11.5 4.5 5 11H3V9z"/></svg>',
-    whisperon: '<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13H15A3 3 0 0 0 18 10V6A3 3 0 0 0 15 3H5A3 3 0 0 0 2 6V10A3 3 0 0 0 5 13H6.6" stroke-dasharray="2.041 2.1"/><path d="M10.8 13H10L6.5 16.8V13H5.8"/><path d="M6.15 8h1.2M9.4 8h1.2M12.65 8h1.2"/></svg>',
     reactit: '<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" aria-hidden="true"><circle cx="7" cy="7" r="5.6"/><path d="M4.8 8.3a2.7 2.7 0 0 0 4.4 0"/><path d="M5.2 5.4v.3M8.8 5.4v.3"/></svg>',
     moreacts: '<svg viewBox="0 0 14 14" fill="currentColor" aria-hidden="true"><circle cx="3" cy="7" r="1.15"/><circle cx="7" cy="7" r="1.15"/><circle cx="11" cy="7" r="1.15"/></svg>',
     copy: '<svg viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.3" aria-hidden="true"><rect x="4.6" y="1.6" width="7.8" height="9.8" rx="1.6"/><path d="M9.4 12.4H3.2a1.6 1.6 0 0 1-1.6-1.6V4.2"/></svg>',
@@ -4047,13 +4060,26 @@
     return button;
   }
 
+  // What a remark or a reply of the comments can be asked to do: a pill of words, as a pull request offers it, and a
+  // pill of a cross drawn in the colour of what is removed for what deletes.
+  function commentAct(kind, words, tip) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = `tiny ${kind}`;
+    if (kind === "drop") button.innerHTML = cross;
+    else button.textContent = words;
+    button.dataset.tip = tip;
+    button.setAttribute("aria-label", tip);
+    return button;
+  }
+
   // The threads whose box whispers: everything said from it stays on this desk, kept across redraws.
   const whispering = new Set();
 
   // A reply to one message of a thread rather than to its end: the box at the foot of the thread starts with that
   // message quoted, which is how a thread on the pull request says what an answer is to.
   function quoteFor(text) {
-    const quote = actButton("answer", "Reply to this, quoted at the head of the reply");
+    const quote = commentAct("answer", "reply", "Reply to this, quoted at the head of the reply");
     quote.addEventListener("click", () => {
       const box = quote.closest(".thread").querySelector(".line.actions:not(.aside) textarea");
       if (!box) return;
@@ -4069,7 +4095,7 @@
   // A note written where it belongs: on the remark, or on a reply. Several may stand on one reply, and they are read
   // in the order they were written, so notes never stand inside notes.
   function whisperOn(note, on) {
-    const open = actButton("whisperon", "Keep a note here, on this desk");
+    const open = commentAct("whisperon", "whisper", "Keep a note here, on this desk");
     open.dataset.on = on === null ? "" : String(on);
     open.addEventListener("click", () => {
       // One at a time: a second press goes back to the box already open rather than opening another beside it.
@@ -5818,7 +5844,7 @@
     }
     if (reactTo) tools.append(reactTo);
     if ((note.pending || notes.live) && writtenHere(note)) {
-      const change = actButton("edit", note.edits && note.edits.length ? `Rewrite this comment, rewritten ${note.edits.length} time(s)` : "Rewrite this comment");
+      const change = commentAct("edit", "edit", note.edits && note.edits.length ? `Rewrite this comment, rewritten ${note.edits.length} time(s)` : "Rewrite this comment");
       change.addEventListener("click", () => {
         const written = document.createElement("textarea");
         written.rows = 2;
@@ -5900,7 +5926,7 @@
       }
       tools.append(mark);
     }
-    const drop = actButton("drop", "Remove this comment");
+    const drop = commentAct("drop", "", "Remove this comment");
     if (note.pending) {
       drop.addEventListener("click", () => {
         if (!window.confirm("Remove this comment? It has not been sent, so nothing else holds it.")) return;
@@ -6006,7 +6032,7 @@
       if (!note.pending && notes.live) said.append(quoteFor(answer.text));
       if (!note.pending && notes.live && carries) said.append(whisperOn(note, groupOf(entry)));
       if (!note.pending && notes.live && (isReader(answer.who) || isAgent(answer.who))) {
-        const change = actButton("edit", answer.edits && answer.edits.length ? `Rewrite this reply, rewritten ${answer.edits.length} time(s)` : "Rewrite this reply");
+        const change = commentAct("edit", "edit", answer.edits && answer.edits.length ? `Rewrite this reply, rewritten ${answer.edits.length} time(s)` : "Rewrite this reply");
         change.addEventListener("click", () => {
           const written = document.createElement("textarea");
           written.rows = 2;
@@ -6046,7 +6072,7 @@
       // The last of what stands on one comment is what can go, note or reply alike: forgetting one further up would
       // leave the ones under it standing against nothing.
       if (!note.pending && notes.live && answer.whisper && carries) {
-        const forget = actButton("drop", "Forget this note");
+        const forget = commentAct("drop", "", "Forget this note");
         forget.addEventListener("click", async () => {
           if (!window.confirm("Forget this note?")) return;
           const outcome = await post("forget", { seq: note.seq, whisper: index });
@@ -6058,7 +6084,7 @@
         said.append(forget);
       }
       if (!note.pending && notes.live && !answer.whisper && place === answers.length - 1) {
-        const undo = actButton("drop", note.github === "posted" ? "Delete this reply, here and on the pull request" : "Delete this reply");
+        const undo = commentAct("drop", "", note.github === "posted" ? "Delete this reply, here and on the pull request" : "Delete this reply");
         undo.addEventListener("click", async () => {
           if (!window.confirm("Delete the last reply?")) return;
           const outcome = await post("drop", { seq: note.seq, reply: true, ...where() });
@@ -7393,6 +7419,7 @@
     if (card) jump(Number(card.id.slice(1)));
   }
 
+  const cross = '<svg viewBox="0 0 8 8" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" aria-hidden="true"><path d="M1 1l6 6M7 1 1 7"/></svg>';
   const chevron = '<svg class="chev" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M2.5 4.5 6 8l3.5-3.5"/></svg>';
   const tickMark = '<svg class="tick" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M2 6.5 4.7 9 10 3.5"/></svg>';
 
