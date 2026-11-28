@@ -1472,6 +1472,12 @@
   /* An answer stands under what it answers, a step in for each step down, four at most. */
   .chat .msg { margin-left: calc(var(--depth, 0) * 16px); }
   .chat .msg[hidden] { display: none; }
+  /* The desks of the machine, in the settings: a row each, the one this page is marked. */
+  .deskrow { display: flex; flex-direction: column; padding: 5px 10px; border-radius: 6px; color: var(--ink); text-decoration: none; }
+  a.deskrow:hover { background: var(--surface-sunk); }
+  .deskrow .name { font-weight: 600; font-size: 12.5px; }
+  .deskrow small { color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .deskrow[aria-current] .name { color: var(--accent); }
   /* One line whatever the width: the date gives way first, so the name and the buttons stay whole. */
   .chat .msg .who { display: flex; align-items: center; min-width: 0; white-space: nowrap; }
   .chat .msg .who .at { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
@@ -2020,6 +2026,7 @@
 
 <div class="settings" id="settings" data-open="false">
   <div class="body">
+    <section class="group"><h3>Desks</h3><div id="deskslist"></div></section>
     <section class="group"><h3>Diff</h3>
       <button class="setting" id="ctx" aria-pressed="false"><span class="what">Changes only<small>Show only the added and removed lines</small></span><i class="switch" aria-hidden="true"></i></button>
       <button class="setting" id="semantic" aria-pressed="false"><span class="what">Semantic view<small>Python files side by side, lined up by statement, moved code shown beside its old version</small></span><i class="switch" aria-hidden="true"></i></button>
@@ -2246,7 +2253,7 @@
   let heard = {};
 
   const els = {};
-  for (const id of ["tabs", "scope", "q", "ctx", "settingsopen", "settings", "settingtip", "semantic", "hidedeleted", "hidedone", "hidefiles", "hideclosed", "filelist", "main", "tplus", "tminus", "pfill", "ptext", "pback", "pnext", "cback", "cnext", "authors", "authorsrow", "sentfilter", "onlyunread", "reactnow", "tray", "unsent", "unsentcount", "unsentlist", "traycount", "traylist", "traynote", "traysend", "traydrop", "tograb", "togh", "ghlabel", "trayresult", "logopen", "goback", "foldreviewed", "log", "logcount", "logrows", "logsort", "logretry", "logbind", "logsend", "logsync", "logclose", "logresult", "showfiles", "source", "sourceopen", "srcdir", "srcbase", "srcfilter", "srcrefs", "srcpulls", "srcscan", "srcstatus", "moved", "loading", "goto", "veil", "palette", "pq", "picks", "find", "fgrip", "fq", "fcount", "fprev", "fnext", "fclose", "fcase", "fword", "fregex", "fthreads", "toast", "toastwhere", "toastsaid", "toastmark", "logdot", "chatopen", "chatdot", "chat", "chatgrip", "chatback", "chattitle", "chatcopy", "chatnew", "chatclose", "chatwho", "chatrows", "chatsay", "chatname", "chattext", "chatsend", "chatresult", "filesgrip", "railfold", "logmove", "logsize", "fchat", "chatbuttons", "dock", "dockfiles", "dockprev", "dockdone", "docknext", "docklog", "dockchat", "docklogdot", "dockchatdot", "selbar", "selwhat", "selcomment", "selclear", "turn", "dockmore", "sheet", "sheettitle", "sheetitems", "dockdiff", "filetabs", "chattabs", "logflip", "logmore", "docksettings", "tabbar", "trayhead", "chatanswering", "chatanswerwhat", "chatanswerdrop", "chatpins", "chatreports", "chatviewer", "chatviewtitle", "chatviewout", "chatviewclose", "chatviewframe"]) {
+  for (const id of ["tabs", "scope", "q", "ctx", "settingsopen", "settings", "settingtip", "semantic", "hidedeleted", "hidedone", "hidefiles", "hideclosed", "filelist", "main", "tplus", "tminus", "pfill", "ptext", "pback", "pnext", "cback", "cnext", "authors", "authorsrow", "sentfilter", "onlyunread", "reactnow", "tray", "unsent", "unsentcount", "unsentlist", "traycount", "traylist", "traynote", "traysend", "traydrop", "tograb", "togh", "ghlabel", "trayresult", "logopen", "goback", "foldreviewed", "log", "logcount", "logrows", "logsort", "logretry", "logbind", "logsend", "logsync", "logclose", "logresult", "showfiles", "source", "sourceopen", "srcdir", "srcbase", "srcfilter", "srcrefs", "srcpulls", "srcscan", "srcstatus", "moved", "loading", "goto", "veil", "palette", "pq", "picks", "find", "fgrip", "fq", "fcount", "fprev", "fnext", "fclose", "fcase", "fword", "fregex", "fthreads", "toast", "toastwhere", "toastsaid", "toastmark", "logdot", "chatopen", "chatdot", "chat", "chatgrip", "chatback", "chattitle", "chatcopy", "chatnew", "chatclose", "chatwho", "chatrows", "chatsay", "chatname", "chattext", "chatsend", "chatresult", "filesgrip", "railfold", "logmove", "logsize", "fchat", "chatbuttons", "dock", "dockfiles", "dockprev", "dockdone", "docknext", "docklog", "dockchat", "docklogdot", "dockchatdot", "selbar", "selwhat", "selcomment", "selclear", "turn", "dockmore", "sheet", "sheettitle", "sheetitems", "dockdiff", "filetabs", "chattabs", "logflip", "logmore", "docksettings", "tabbar", "trayhead", "chatanswering", "chatanswerwhat", "chatanswerdrop", "chatpins", "chatreports", "chatviewer", "chatviewtitle", "chatviewout", "chatviewclose", "chatviewframe", "deskslist"]) {
     els[id] = document.getElementById(id);
   }
 
@@ -8901,11 +8908,42 @@
     { passive: true },
   );
   // Open under its button, and kept open while the reader flips several choices: a press anywhere else closes it.
+  // The desks running on this machine, each a way to it, after the home page listing them (see '/desks'). Read on this
+  // machine, each opens at its port. Read through the tailnet, each opens at the path it was put there under, and one
+  // not put there is listed as standing on this machine alone.
+  async function drawDesks() {
+    let told;
+    try {
+      told = await (await ask("desks", { cache: "no-store" })).json();
+    } catch (error) {
+      // The desk is not answering, which the comments already say.
+      return;
+    }
+    const row = (name, what, href, isHere) => {
+      const item = Object.assign(document.createElement(href && !isHere ? "a" : "span"), { className: "deskrow" });
+      if (href && !isHere) item.href = href;
+      if (isHere) item.setAttribute("aria-current", "page");
+      item.append(Object.assign(document.createElement("span"), { className: "name", textContent: name }));
+      item.append(Object.assign(document.createElement("small"), { textContent: what }));
+      return item;
+    };
+    const home = isOnThisMachine ? `http://127.0.0.1:${told.homePort}/` : "/diff-desk/";
+    els.deskslist.replaceChildren(
+      row("Every desk", "the home page of this machine", home, false),
+      ...told.desks.map((desk) => {
+        const href = isOnThisMachine ? `http://127.0.0.1:${desk.port}/` : desk.tailnet ? `${desk.tailnet}/` : null;
+        const what = `${desk.refs.length ? desk.refs.join(", ") : "every branch ahead"}${href ? "" : ", on its machine alone"}`;
+        return row((desk.root || "").split("/").pop() || `:${desk.port}`, what, href, desk.port === told.port);
+      }),
+    );
+  }
+
   function openSettings(open) {
     els.settings.dataset.open = String(open);
     els.settingsopen.setAttribute("aria-pressed", String(open));
     if (!open) return;
     drawAuthors();
+    drawDesks();
     const box = els.settingsopen.getBoundingClientRect();
     const edge = document.documentElement.clientWidth - els.settings.firstElementChild.offsetWidth - 8;
     els.settings.style.left = `${Math.max(8, Math.min(box.left, edge))}px`;

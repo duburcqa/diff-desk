@@ -34,6 +34,9 @@ os.environ["GIT_ALLOW_PROTOCOL"] = "file"
 os.environ["DIFF_DESK_HOME"] = tempfile.mkdtemp(prefix="diff-desk-tests-")
 atexit.register(shutil.rmtree, os.environ["DIFF_DESK_HOME"], ignore_errors=True)
 os.environ["DIFF_DESK_GH"] = "false"
+# Nor is the record of the desks running on the machine, nor its home page, which a test's desk would otherwise join and
+# start on the reader's port.
+os.environ["DIFF_DESK_DESKS"] = os.path.join(os.environ["DIFF_DESK_HOME"], "desks")
 
 import gen_diff_data  # noqa: E402  (the package under test lives beside its tests)
 
@@ -62,6 +65,10 @@ def free_port():
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         return sock.getsockname()[1]
+
+
+# The home page the suite's desks start, on a port of its own (see DIFF_DESK_DESKS above).
+os.environ["DIFF_DESK_HOME_PORT"] = str(free_port())
 
 
 @pytest.fixture(scope="session")

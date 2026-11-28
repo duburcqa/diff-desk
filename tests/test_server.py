@@ -2312,23 +2312,63 @@ def test_the_desk_is_reached_from_the_tailnet_through_tailscale(desk, tmp_path, 
     port = desk.url.rsplit(":", 1)[1]
     asked = tmp_path / "asked.log"
 
+    def served():
+        return json.loads((tmp_path / "serving").read_text())
+
     # Served over HTTPS at this machine's address on the tailnet, which a phone types without a port, under a path
     # nobody guesses, forwarded to the desk on 127.0.0.1, which keeps answering there alone.
     told = desk.cli("tailnet").communicate(timeout=60)[0]
-    path = (tmp_path / "serving").read_text()
+    path = next(mounted for mounted in served() if mounted != "/diff-desk")
     assert re.fullmatch(r"/[\w-]{20,}", path)
     assert f"https://desk.tail0.ts.net{path}/" in told
     assert f"serve --bg --https=443 --set-path={path} http://127.0.0.1:{port}" in asked.read_text().splitlines()
+    # Beside it, the home page of the machine, listing every desk there, at a path a phone keeps.
+    assert served()["/diff-desk"] == f"http://127.0.0.1:{os.environ['DIFF_DESK_HOME_PORT']}"
+    assert "https://desk.tail0.ts.net/diff-desk/" in told
     # Asked again, it keeps the address it holds, which a phone may have kept.
     assert f"https://desk.tail0.ts.net{path}/" in desk.cli("tailnet").communicate(timeout=60)[0]
-    # Taken off as asked, and nothing left served.
+    # Taken off as asked, and with no desk left on the tailnet, the home page too, which would list nothing there.
     assert "no longer on the tailnet" in desk.cli("tailnet", "--off").communicate(timeout=60)[0]
-    assert asked.read_text().splitlines()[-1] == f"serve --https=443 --set-path={path} off"
-    assert not (tmp_path / "serving").exists()
+    assert asked.read_text().splitlines()[-2:] == [
+        f"serve --https=443 --set-path={path} off",
+        "serve --https=443 --set-path=/diff-desk off",
+    ]
+    assert served() == {}
     # Put back, it is under a path of its own again, the old address leading nowhere.
     desk.cli("tailnet").communicate(timeout=60)
-    assert (tmp_path / "serving").read_text() != path
+    assert path not in served()
     desk.cli("tailnet", "--off").communicate(timeout=60)
+
+
+def test_every_desk_of_the_machine_is_listed_on_its_home_page(desk):
+    home = f"http://127.0.0.1:{os.environ['DIFF_DESK_HOME_PORT']}"
+
+    def listed():
+        try:
+            with urllib.request.urlopen(f"{home}/desks", timeout=10) as answer:
+                return json.loads(answer.read())["desks"]
+        except urllib.error.URLError:
+            return None
+
+    # The first desk to come up starts the home page, which lists it by where it answers and what it serves.
+    desks = until(listed, seconds=30)
+    mine = next(entry for entry in desks if entry["port"] == int(desk.url.rsplit(":", 1)[1]))
+    assert (mine["root"], mine["refs"]) == (str(pathlib.Path(desk.repo).resolve()), ["feature"])
+    # Every desk answers the same list, which is how a page goes from one desk to another.
+    assert [entry["port"] for entry in desk.get("/desks")["desks"]] == [entry["port"] for entry in desks]
+    # A desk whose process is gone, stopped without being put down, is let go of.
+    ended = subprocess.run([sys.executable, "-c", "import os; print(os.getpid())"], capture_output=True, check=True)
+    record = pathlib.Path(os.environ["DIFF_DESK_DESKS"]) / "1.json"
+    left = {"port": 1, "pid": int(ended.stdout), "home": str(desk.home), "root": "/", "refs": []}
+    record.write_text(json.dumps(left))
+    assert 1 not in [entry["port"] for entry in listed()]
+    assert not record.exists()
+    # A phone keeps it on its home screen, opening it with no browser around it.
+    with urllib.request.urlopen(f"{home}/manifest.webmanifest", timeout=10) as answer:
+        app = json.loads(answer.read())
+    assert (app["display"], app["start_url"]) == ("standalone", "./")
+    with urllib.request.urlopen(f"{home}/icon.png", timeout=10) as answer:
+        assert answer.headers.get_content_type() == "image/png"
 
 
 def test_the_desk_updates_itself_over_https_when_ssh_cannot_be_reached(tmp_path):
