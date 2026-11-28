@@ -3627,6 +3627,8 @@ def test_a_phone_shows_one_screen_at_a_time_and_goes_back_from_it(phone, desk):
     assert shown() == {"files": False, "chat": False, "log": False}
     phone.tap("#dockfiles")
     assert fills("aside")
+    # The diff under it is out of sight too, so nothing of it shows where the keyboard leaves room around the screen.
+    assert not phone.locator("#main").is_visible()
     # The page under it stays still: a wheel over the dock, which scrolls nothing of its own, moves nothing.
     box = phone.locator("#dock").bounding_box()
     phone.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
