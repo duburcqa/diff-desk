@@ -1467,6 +1467,15 @@
   .chat .msg { padding-left: 10px; border-left: 2px solid currentColor; }
   .chat .earlier { display: block; width: 100%; margin-bottom: 8px; padding: 6px; color: var(--muted); background: transparent; border: 0; border-bottom: 1px solid var(--rule); font: inherit; font-size: 12px; cursor: pointer; }
   .chat .earlier:hover { color: var(--accent); }
+  /* The way down to the latest message, on a touch screen, which has no key to the end of a thread and no bar to drag:
+     floating over the foot of the messages while the reader is above it. */
+  .chat .tofootat { position: relative; height: 0; }
+  .chat .tofoot { display: none; position: absolute; right: 16px; bottom: 12px; z-index: 2; place-items: center; width: 40px; height: 40px; padding: 0; color: var(--ink); background: var(--surface); border: 1px solid var(--rule-strong); border-radius: 50%; box-shadow: var(--shadow); cursor: pointer; }
+  .chat .tofoot svg { width: 18px; height: 18px; }
+  .chat .tofoot:hover { color: var(--accent); border-color: var(--accent); }
+  @media (pointer: coarse) {
+    .chat .tofoot:not([hidden]) { display: grid; }
+  }
   .chat .msg.you { color: var(--add-ink); }
   .chat .msg.agent { color: var(--voice, var(--accent)); }
   .chat .msg.them { color: var(--voice, var(--stale)); }
@@ -2280,6 +2289,8 @@
     </div>
     <div class="pins" id="chatpins" hidden></div>
     <div class="talk" id="chatrows"></div>
+    <!-- Over the foot of the messages, the way down to the latest while the reader is above it (see '.tofoot'). -->
+    <div class="tofootat"><button class="tofoot" id="chatfoot" type="button" hidden aria-label="Latest message"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button></div>
     <div class="reports" id="chatreports" hidden></div>
     <!-- Nothing here is a contact or an address: a phone offering to fill it in from the reader's card takes a row of
          the screen for nothing. -->
@@ -2349,7 +2360,7 @@
   let heard = {};
 
   const els = {};
-  for (const id of ["tabs", "scope", "q", "ctx", "settingsopen", "settings", "settingtip", "semantic", "hidedeleted", "hidedone", "hidefiles", "hideclosed", "filelist", "main", "tplus", "tminus", "pfill", "ptext", "pback", "pnext", "cback", "cnext", "authors", "authorsrow", "sentfilter", "onlyunread", "reactnow", "tray", "unsent", "unsentcount", "unsentlist", "traycount", "traylist", "traynote", "traysend", "traydrop", "tograb", "togh", "ghlabel", "trayresult", "logopen", "goback", "foldreviewed", "log", "logcount", "logrows", "logsort", "logretry", "logbind", "logsend", "logsync", "logclose", "logresult", "showfiles", "source", "sourceopen", "srcdir", "srcbase", "srcfilter", "srcrefs", "srcpulls", "srcscan", "srcstatus", "moved", "loading", "goto", "veil", "palette", "pq", "picks", "find", "fgrip", "fq", "fcount", "fprev", "fnext", "fclose", "fcase", "fword", "fregex", "fthreads", "toast", "toastwhere", "toastsaid", "toastmark", "logdot", "chatopen", "chatdot", "chat", "chatgrip", "chatback", "chattitle", "chatcopy", "chatnew", "chatclose", "chatwho", "chatrows", "chatsay", "chatname", "chattext", "chatsend", "chatresult", "filesgrip", "railfold", "logmove", "logsize", "fchat", "chatbuttons", "dock", "dockfiles", "dockprev", "dockdone", "docknext", "docklog", "dockchat", "docklogdot", "dockchatdot", "selbar", "selwhat", "selcomment", "selclear", "turn", "dockmore", "sheet", "sheettitle", "sheetitems", "dockdiff", "filetabs", "chattabs", "logflip", "logmore", "docksettings", "tabbar", "trayhead", "chatanswering", "chatanswerwhat", "chatanswerdrop", "chatpins", "chatreports", "chatviewer", "chatviewtitle", "chatviewout", "chatviewclose", "chatviewframe", "deskslist"]) {
+  for (const id of ["tabs", "scope", "q", "ctx", "settingsopen", "settings", "settingtip", "semantic", "hidedeleted", "hidedone", "hidefiles", "hideclosed", "filelist", "main", "tplus", "tminus", "pfill", "ptext", "pback", "pnext", "cback", "cnext", "authors", "authorsrow", "sentfilter", "onlyunread", "reactnow", "tray", "unsent", "unsentcount", "unsentlist", "traycount", "traylist", "traynote", "traysend", "traydrop", "tograb", "togh", "ghlabel", "trayresult", "logopen", "goback", "foldreviewed", "log", "logcount", "logrows", "logsort", "logretry", "logbind", "logsend", "logsync", "logclose", "logresult", "showfiles", "source", "sourceopen", "srcdir", "srcbase", "srcfilter", "srcrefs", "srcpulls", "srcscan", "srcstatus", "moved", "loading", "goto", "veil", "palette", "pq", "picks", "find", "fgrip", "fq", "fcount", "fprev", "fnext", "fclose", "fcase", "fword", "fregex", "fthreads", "toast", "toastwhere", "toastsaid", "toastmark", "logdot", "chatopen", "chatdot", "chat", "chatgrip", "chatback", "chattitle", "chatcopy", "chatnew", "chatclose", "chatwho", "chatrows", "chatsay", "chatname", "chattext", "chatsend", "chatresult", "filesgrip", "railfold", "logmove", "logsize", "fchat", "chatbuttons", "dock", "dockfiles", "dockprev", "dockdone", "docknext", "docklog", "dockchat", "docklogdot", "dockchatdot", "selbar", "selwhat", "selcomment", "selclear", "turn", "dockmore", "sheet", "sheettitle", "sheetitems", "dockdiff", "filetabs", "chattabs", "logflip", "logmore", "docksettings", "tabbar", "trayhead", "chatanswering", "chatanswerwhat", "chatanswerdrop", "chatpins", "chatreports", "chatviewer", "chatviewtitle", "chatviewout", "chatviewclose", "chatviewframe", "deskslist", "chatfoot"]) {
     els[id] = document.getElementById(id);
   }
 
@@ -3474,12 +3485,14 @@
       placeKept.observe(els.chatrows);
       for (const line of els.chatrows.querySelectorAll(".msg")) placeKept.observe(line);
       holdChatPlace();
+      sayFoot();
       chat.drawnThread = chat.open;
       // The words found are painted on the messages just built, since the ranges over the old ones paint nothing.
       markChat();
       return;
     }
     chat.drawnThread = null;
+    els.chatfoot.hidden = true;
     if (isNew) return;
     const listed = [...threads.values()].sort((first, second) => second.at(-1).id - first.at(-1).id);
     // The first entry of the list opens a new thread, where a phone looks for it: it has no head to hold a button.
@@ -3973,6 +3986,18 @@
   for (const kind of ["wheel", "touchstart", "pointerdown", "keydown"]) {
     els.chatrows.addEventListener(kind, () => (chat.place = null), { passive: true });
   }
+
+  // The way down to the latest message, offered while the reader stands more than half a screen above it in a thread.
+  function sayFoot() {
+    const rows = els.chatrows;
+    const isAbove = rows.scrollHeight - rows.scrollTop - rows.clientHeight > rows.clientHeight / 2;
+    els.chatfoot.hidden = !(isAbove && typeof chat.open === "number");
+  }
+  els.chatrows.addEventListener("scroll", sayFoot, { passive: true });
+  els.chatfoot.addEventListener("click", () => {
+    chat.place = { atFoot: true };
+    els.chatrows.scrollTo({ top: els.chatrows.scrollHeight, behavior: "smooth" });
+  });
 
   addEventListener("pointerdown", (event) => {
     if (!chat.actsOut.size || event.target.closest(".chat .msg .acts")) return;

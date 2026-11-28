@@ -3738,6 +3738,25 @@ def test_a_phone_keeps_the_chat_above_its_keyboard(phone, desk):
     phone.wait_for_function(at_foot)
 
 
+def test_a_phone_reaches_the_latest_message_of_a_thread_in_one_tap(phone, desk):
+    thread = desk.post("/chat", {"title": "Down to the latest", "text": "the first word"}, agent=AGENT)["thread"]
+    for line in range(12):
+        desk.post("/chat", {"thread": thread, "text": f"word {line}: " + "words " * 60}, agent=AGENT)
+    phone.evaluate("() => loadNotes()")
+    phone.tap("#dockchat")
+    phone.locator(f".chat .topic[data-thread='{thread}']").tap()
+    phone.wait_for_selector(".chat .msg")
+    rows = "document.getElementById('chatrows')"
+    below = f"() => {rows}.scrollHeight - {rows}.scrollTop - {rows}.clientHeight"
+    # Opened on its latest word, nothing to reach: the way down is offered once the reader has gone up the thread.
+    assert not phone.locator("#chatfoot").is_visible()
+    phone.evaluate("() => { document.getElementById('chatrows').scrollTop = 0; }")
+    phone.locator("#chatfoot").wait_for()
+    phone.tap("#chatfoot")
+    phone.wait_for_function(f"() => ({below})() < 2")
+    phone.locator("#chatfoot").wait_for(state="hidden")
+
+
 def test_a_phone_leaves_a_chat_thread_the_way_it_leaves_a_screen(phone, desk):
     thread, other = (
         desk.post("/chat", {"title": title, "text": "a word"}, agent=AGENT)["thread"]
