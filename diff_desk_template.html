@@ -1395,6 +1395,10 @@
   body.chat-open.semantic .chat { position: fixed; right: 0; bottom: 0; z-index: 44; width: min(var(--chat-width, 420px), 100vw); height: auto; box-shadow: var(--shadow); }
   .chat .grip { position: absolute; left: -3px; top: 0; bottom: 0; width: 6px; cursor: col-resize; z-index: 1; }
   .chat .grip:hover, .chat .grip.held { background: color-mix(in srgb, var(--accent) 35%, transparent); }
+  /* Dragged across a report, the pointer stays with the grip rather than going to the page in the frame, which some
+     engines hand it to whatever the grip's capture says. */
+  body.resizing { cursor: col-resize; user-select: none; }
+  body.resizing iframe { pointer-events: none; }
   /* The line of who is watching sits right under the buttons, across the whole column: a gap between rows would add
      to the room the buttons keep under them, and the padding of the head would stop its rule short of the edges. */
   .chat .head { display: flex; flex-wrap: wrap; align-items: center; gap: 0 8px; padding: 8px 12px 0; border-bottom: 1px solid var(--rule); }
@@ -8960,27 +8964,50 @@
   // wide the pointer makes it, within what leaves the diff room to be read. Measured against the page rather than the
   // window, whose width counts the scrollbar the chat stands beside.
   const pageWidth = () => document.documentElement.clientWidth;
+  // Standing in a column of the page, a panel is widened over the diff while it is dragged, by the margin on the side
+  // the diff is, and the column takes the width once it is let go: the diff, which may run to thousands of lines, is
+  // laid out again once rather than at every move. Floating over the diff, it takes the width as it is dragged, since
+  // nothing under it moves. Either way a move is drawn once per frame.
   const widened = [
-    [els.chatgrip, "--chat-width", "diffdesk.chatWidth", (x) => Math.min(Math.max(pageWidth() - x, 300), pageWidth() - 480)],
-    [els.filesgrip, "--files-width", "diffdesk.filesWidth", (x) => Math.min(Math.max(x, 180), pageWidth() / 2)],
+    [els.chatgrip, els.chat, "marginLeft", "--chat-width", "diffdesk.chatWidth", (x) => Math.min(Math.max(pageWidth() - x, 300), pageWidth() - 480)],
+    [els.filesgrip, document.querySelector("aside"), "marginRight", "--files-width", "diffdesk.filesWidth", (x) => Math.min(Math.max(x, 180), pageWidth() / 2)],
   ];
-  for (const [grip, variable, key, widthAt] of widened) {
+  for (const [grip, panel, side, variable, key, widthAt] of widened) {
     grip.addEventListener("pointerdown", (event) => {
       event.preventDefault();
       grip.setPointerCapture(event.pointerId);
       grip.classList.add("held");
+      document.body.classList.add("resizing");
+      const isFloating = getComputedStyle(panel).position === "fixed";
+      const start = panel.getBoundingClientRect().width;
       let width = null;
+      let frame = null;
+      const draw = () => {
+        frame = null;
+        if (isFloating) {
+          document.documentElement.style.setProperty(variable, `${width}px`);
+          return;
+        }
+        panel.style[side] = `${start - width}px`;
+        // The file list's grip stands at the column's edge, which has not moved yet.
+        if (grip === els.filesgrip) grip.style.left = `${width - 3}px`;
+      };
       const widen = (moved) => {
         width = Math.round(widthAt(moved.clientX));
-        document.documentElement.style.setProperty(variable, `${width}px`);
+        if (frame === null) frame = requestAnimationFrame(draw);
       };
       grip.addEventListener("pointermove", widen);
       grip.addEventListener(
         "pointerup",
         () => {
           grip.classList.remove("held");
+          document.body.classList.remove("resizing");
           grip.removeEventListener("pointermove", widen);
+          if (frame !== null) cancelAnimationFrame(frame);
+          panel.style[side] = "";
+          grip.style.left = "";
           if (width === null) return;
+          document.documentElement.style.setProperty(variable, `${width}px`);
           try {
             localStorage.setItem(key, String(width));
           } catch (error) {
