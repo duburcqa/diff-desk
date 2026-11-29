@@ -1553,10 +1553,10 @@
      scrolling inside the scrolling chat put a third scrollbar beside the chat's and the page's, and a wide table under
      it. Its long lines wrap, a bar to scroll them across standing at the end of the file, out of reach; a table wider
      than the message scrolls across in its frame (see '.grid'), its bar right under it. */
-  .chat .card .whole { min-width: 0; margin-top: 4px; }
-  .chat .card .whole pre { margin: 0; padding: 6px 8px; border-radius: 4px; font: 11.5px/1.5 var(--mono); }
-  .chat .card .whole :is(pre, pre code) { white-space: pre-wrap; overflow-wrap: anywhere; }
-  .chat .card .whole small { display: block; margin-top: 6px; color: var(--faint); }
+  .chat :is(.card, .viewtext) .whole { min-width: 0; margin-top: 4px; }
+  .chat :is(.card, .viewtext) .whole pre { margin: 0; padding: 6px 8px; border-radius: 4px; font: 11.5px/1.5 var(--mono); }
+  .chat :is(.card, .viewtext) .whole :is(pre, pre code) { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .chat :is(.card, .viewtext) .whole small { display: block; margin-top: 6px; color: var(--faint); }
   /* The first lines a card says of a file, cut at three. The file read whole under it is its own (see '.whole'). */
   .chat .card .words > .text { color: var(--muted); font-size: 12px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   .chat .card img { flex: none; width: 72px; height: 72px; object-fit: cover; border-radius: 4px; }
@@ -1655,6 +1655,10 @@
   .chat .viewer .viewhead a, .chat .viewer .viewhead button { display: grid; place-items: center; width: 36px; height: 36px; color: var(--muted); background: transparent; border: 0; border-radius: 6px; font-size: 18px; text-decoration: none; cursor: pointer; }
   .chat .viewer .viewhead a:hover, .chat .viewer .viewhead button:hover { color: var(--accent); background: var(--surface-sunk); }
   .chat .viewer iframe { flex: 1; width: 100%; border: 0; background: #fff; }
+  .chat .viewer iframe[hidden] { display: none; }
+  /* A file of code or words, drawn by the page as a card unfolds it, in the page's own colours: loaded in the frame, a
+     phone in its dark scheme drew plain text white, on the frame's white. */
+  .chat .viewer .viewtext:not([hidden]) { flex: 1; min-height: 0; overflow: auto; padding: 8px 12px 16px; }
   /* The message the box answers, said over it. */
   .chat .say .answering:not([hidden]) { display: flex; align-items: center; gap: 8px; padding: 4px 4px 4px 8px; font-size: 12px; color: var(--muted); border-left: 2px solid var(--accent); background: var(--surface-sunk); border-radius: 0 6px 6px 0; }
   .chat .say .answering span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -2322,6 +2326,7 @@
     <div class="viewer" id="chatviewer" hidden>
       <div class="viewhead"><span id="chatviewtitle"></span><a id="chatviewout" target="_blank" rel="noreferrer" aria-label="Open in a tab of its own" data-tip="Open in a tab of its own">&#8599;</a><button type="button" id="chatviewclose" aria-label="Back to the chat" data-tip="Back to the chat">&#215;</button></div>
       <iframe id="chatviewframe" title="Report"></iframe>
+      <div class="viewtext said" id="chatviewtext" hidden></div>
     </div>
   </section>
 </div>
@@ -2372,7 +2377,7 @@
   let heard = {};
 
   const els = {};
-  for (const id of ["tabs", "scope", "q", "ctx", "settingsopen", "settings", "settingtip", "semantic", "hidedeleted", "hidedone", "hidefiles", "hideclosed", "filelist", "main", "tplus", "tminus", "pfill", "ptext", "pback", "pnext", "cback", "cnext", "authors", "authorsrow", "sentfilter", "onlyunread", "reactnow", "tray", "unsent", "unsentcount", "unsentlist", "traycount", "traylist", "traynote", "traysend", "traydrop", "tograb", "togh", "ghlabel", "trayresult", "logopen", "goback", "foldreviewed", "log", "logcount", "logrows", "logsort", "logretry", "logbind", "logsend", "logsync", "logclose", "logresult", "showfiles", "source", "sourceopen", "srcdir", "srcbase", "srcfilter", "srcrefs", "srcpulls", "srcscan", "srcstatus", "moved", "loading", "goto", "veil", "palette", "pq", "picks", "find", "fgrip", "fq", "fcount", "fprev", "fnext", "fclose", "fcase", "fword", "fregex", "fthreads", "toast", "toastwhere", "toastsaid", "toastmark", "logdot", "chatopen", "chatdot", "chat", "chatgrip", "chatback", "chattitle", "chatcopy", "chatnew", "chatclose", "chatwho", "chatrows", "chatsay", "chatname", "chattext", "chatsend", "chatresult", "filesgrip", "railfold", "logmove", "logsize", "fchat", "chatbuttons", "dock", "dockfiles", "dockprev", "dockdone", "docknext", "docklog", "dockchat", "docklogdot", "dockchatdot", "selbar", "selwhat", "selcomment", "selclear", "turn", "dockmore", "sheet", "sheettitle", "sheetitems", "dockdiff", "filetabs", "chattabs", "logflip", "logmore", "docksettings", "tabbar", "trayhead", "chatanswering", "chatanswerwhat", "chatanswerdrop", "chatpins", "chatreports", "chatviewer", "chatviewtitle", "chatviewout", "chatviewclose", "chatviewframe", "deskslist", "chatfoot"]) {
+  for (const id of ["tabs", "scope", "q", "ctx", "settingsopen", "settings", "settingtip", "semantic", "hidedeleted", "hidedone", "hidefiles", "hideclosed", "filelist", "main", "tplus", "tminus", "pfill", "ptext", "pback", "pnext", "cback", "cnext", "authors", "authorsrow", "sentfilter", "onlyunread", "reactnow", "tray", "unsent", "unsentcount", "unsentlist", "traycount", "traylist", "traynote", "traysend", "traydrop", "tograb", "togh", "ghlabel", "trayresult", "logopen", "goback", "foldreviewed", "log", "logcount", "logrows", "logsort", "logretry", "logbind", "logsend", "logsync", "logclose", "logresult", "showfiles", "source", "sourceopen", "srcdir", "srcbase", "srcfilter", "srcrefs", "srcpulls", "srcscan", "srcstatus", "moved", "loading", "goto", "veil", "palette", "pq", "picks", "find", "fgrip", "fq", "fcount", "fprev", "fnext", "fclose", "fcase", "fword", "fregex", "fthreads", "toast", "toastwhere", "toastsaid", "toastmark", "logdot", "chatopen", "chatdot", "chat", "chatgrip", "chatback", "chattitle", "chatcopy", "chatnew", "chatclose", "chatwho", "chatrows", "chatsay", "chatname", "chattext", "chatsend", "chatresult", "filesgrip", "railfold", "logmove", "logsize", "fchat", "chatbuttons", "dock", "dockfiles", "dockprev", "dockdone", "docknext", "docklog", "dockchat", "docklogdot", "dockchatdot", "selbar", "selwhat", "selcomment", "selclear", "turn", "dockmore", "sheet", "sheettitle", "sheetitems", "dockdiff", "filetabs", "chattabs", "logflip", "logmore", "docksettings", "tabbar", "trayhead", "chatanswering", "chatanswerwhat", "chatanswerdrop", "chatpins", "chatreports", "chatviewer", "chatviewtitle", "chatviewout", "chatviewclose", "chatviewframe", "deskslist", "chatfoot", "chatviewtext"]) {
     els[id] = document.getElementById(id);
   }
 
@@ -3587,7 +3592,10 @@
     anchor.addEventListener("click", async (event) => {
       event.preventDefault();
       if (!isOnThisMachine) {
-        showInViewer(anchor.href, path.replace(/\/$/, "").split("/").pop(), null);
+        // Code and words drawn by the page, anything else in the viewer's frame.
+        const whole = IS_READ.test(path) ? await wholeOf(path) : null;
+        if (IS_READ.test(path) && !whole) return;
+        showInViewer(anchor.href, path.replace(/\/$/, "").split("/").pop(), null, whole);
         return;
       }
       const outcome = await post("open", { path });
@@ -3822,6 +3830,34 @@
   // The press that unfolds a file under its card, read from the desk as it stands and shown whole: markdown as it reads,
   // anything else as it is written, coloured where its kind is known. A second press folds it again.
   const READ_MOST = 1 << 20;
+  // A file of code or words read from the desk as it stands and drawn whole: markdown as it reads, anything else as it
+  // is written, coloured where its kind is known. Nothing, said why, where it cannot be read.
+  async function wholeOf(path) {
+    let text;
+    try {
+      const answer = await ask(`file?path=${encodeURIComponent(path)}`, { cache: "no-store" });
+      if (!answer.ok) throw new Error(`the desk answered ${answer.status}`);
+      text = await answer.text();
+    } catch (error) {
+      announce("read", path, error.message);
+      return null;
+    }
+    const isCut = text.length > READ_MOST;
+    text = isCut ? text.slice(0, READ_MOST) : text;
+    const whole = document.createElement("div");
+    whole.className = "whole";
+    if (/\.(?:md|markdown)$/i.test(path)) {
+      written(whole.appendChild(spoke()), text);
+    } else {
+      const code = whole.appendChild(document.createElement("pre")).appendChild(document.createElement("code"));
+      const tongue = tongueFor(path);
+      if (tongue && window.hljs && hljs.getLanguage(tongue)) code.innerHTML = hljs.highlight(text, { language: tongue, ignoreIllegals: true }).value;
+      else code.textContent = text;
+    }
+    if (isCut) whole.append(Object.assign(document.createElement("small"), { textContent: `The first ${READ_MOST >> 10} kB of it, open it for the rest.` }));
+    return whole;
+  }
+
   function readAll(words, path, key) {
     const held = `${key} ${path}`;
     // At the end of the line of its name, a chevron, as a message folds.
@@ -3842,28 +3878,8 @@
         say(false);
         return;
       }
-      let text;
-      try {
-        const answer = await ask(`file?path=${encodeURIComponent(path)}`, { cache: "no-store" });
-        if (!answer.ok) throw new Error(`the desk answered ${answer.status}`);
-        text = await answer.text();
-      } catch (error) {
-        announce("read", path, error.message);
-        return;
-      }
-      const isCut = text.length > READ_MOST;
-      text = isCut ? text.slice(0, READ_MOST) : text;
-      const whole = document.createElement("div");
-      whole.className = "whole";
-      if (/\.(?:md|markdown)$/i.test(path)) {
-        written(whole.appendChild(spoke()), text);
-      } else {
-        const code = whole.appendChild(document.createElement("pre")).appendChild(document.createElement("code"));
-        const tongue = tongueFor(path);
-        if (tongue && window.hljs && hljs.getLanguage(tongue)) code.innerHTML = hljs.highlight(text, { language: tongue, ignoreIllegals: true }).value;
-        else code.textContent = text;
-      }
-      if (isCut) whole.append(Object.assign(document.createElement("small"), { textContent: `The first ${READ_MOST >> 10} kB of it, open it for the rest.` }));
+      const whole = await wholeOf(path);
+      if (!whole) return;
       words.append(whole);
       filesUnfolded.add(held);
       say(true);
@@ -4004,13 +4020,18 @@
   // Shows a report or a file in place of the chat, closed by its own button or a phone's back. A file opened from
   // another device is shown here rather than in a tab of its own: a phone's app has no way back from one, and the tab a
   // phone opens may not carry the desk's cookie, which the desk hands files by.
-  function showInViewer(src, title, sandbox) {
+  function showInViewer(src, title, sandbox, drawn = null) {
     // A fresh frame each time: changing the address of one already on the page adds a step to the page's history,
     // which the back of a phone would then spend on the frame rather than on the report.
     const frame = els.chatviewframe.cloneNode(false);
     if (sandbox) frame.setAttribute("sandbox", sandbox);
     else frame.removeAttribute("sandbox");
-    frame.src = src;
+    // A file the page draws itself stands in place of the frame, which loads nothing.
+    if (drawn) frame.removeAttribute("src");
+    else frame.src = src;
+    frame.hidden = Boolean(drawn);
+    els.chatviewtext.hidden = !drawn;
+    els.chatviewtext.replaceChildren(...(drawn ? [drawn] : []));
     els.chatviewframe.replaceWith(frame);
     els.chatviewframe = frame;
     els.chatviewout.href = src;
@@ -4028,6 +4049,7 @@
     frame.removeAttribute("src");
     els.chatviewframe.replaceWith(frame);
     els.chatviewframe = frame;
+    els.chatviewtext.replaceChildren();
     if (!isBack && history.state && history.state.report) history.back();
   }
 
