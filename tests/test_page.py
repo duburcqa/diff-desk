@@ -6208,6 +6208,18 @@ def test_the_previews_of_a_message_are_tabs_over_one_at_a_time(page, desk, tmp_p
     assert fitting.locator("iframe.pdf").get_attribute("src") is None
     fitting.locator(".previewtab").last.click()
     assert fitting.locator("iframe.pdf").get_attribute("src").endswith("#toolbar=0&view=FitH")
+    # Its frame grows from its corner as a box to write in does, and keeps the height it is given as the thread is drawn
+    # again.
+    # A height given by its corner is the one the browser sets on it, as here.
+    assert fitting.locator(".viewbox").evaluate("(view) => getComputedStyle(view).resize") == "vertical"
+    fitting.locator(".viewbox").evaluate("(view) => { view.style.height = '400px'; }")
+    page.evaluate("() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))")
+    page.evaluate("() => { chat.drawn = null; drawChat(); }")
+    assert fitting.locator(".viewbox").bounding_box()["height"] == 400
+    # Out of sight behind another tab, it stays laid out at its width, so its document is not loaded again when shown.
+    fitting.locator(".previewtab").first.click()
+    width = "(frame) => frame.getBoundingClientRect().width"
+    assert abs(fitting.locator("iframe.pdf").evaluate(width) - fitting.locator(".previews").bounding_box()["width"]) < 3
 
 
 def test_a_file_named_alone_is_found_in_the_folders_its_message_names(page, desk, tmp_path):
@@ -6346,8 +6358,15 @@ def test_a_message_of_the_chat_carries_files_and_shows_its_links(page, desk, sit
     # Its links are shown under it: a page by what it says of itself, an image on disk as the image, and a markdown file
     # on disk by its first heading and its first words.
     page.wait_for_function("() => document.querySelectorAll('.chat .card .title').length === 2")
-    assert page.locator(".chat .card .title").all_inner_texts() == ["Standing-wave benchmark", "The gap transport"]
-    assert page.locator(".chat .card .text").last.inner_text() == "The exact gap increment vanishes at the fixed point."
+    assert page.locator(".chat .card .title").all_text_contents() == ["Standing-wave benchmark", "The gap transport"]
+    gist = "The exact gap increment vanishes at the fixed point."
+    assert page.locator(".chat .card .text").last.text_content() == gist
+    # Each across the width of the message, a page's card as a file's, so the previews of one message stand alike.
+    previews = page.locator(f".chat .msg[data-id='{linked}'] .previews")
+    assert (
+        abs(previews.locator(".preview:not([hidden]) .card").bounding_box()["width"] - previews.bounding_box()["width"])
+        < 1
+    )
     shown = "(img) => img.complete && img.naturalWidth"
     page.wait_for_function(f"() => ({shown})(document.querySelector('.chat .previews img.carries'))")
     assert page.locator(".chat .previews img.carries").evaluate(shown) == 64
