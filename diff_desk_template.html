@@ -1484,7 +1484,7 @@
   .mention { font-weight: 600; color: var(--voice, var(--add-ink)); }
   .chat .previews { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 6px; }
   /* Several previews of a message are tabs over one at a time, the labels then on the tabs rather than on them. */
-  .chat .previews.tabbed { gap: 6px; }
+  .chat .previews.tabbed { position: relative; overflow: clip; gap: 6px; }
   .chat .previewbar { display: flex; align-items: stretch; align-self: stretch; min-width: 0; border-bottom: 1px solid var(--rule); }
   .chat .previewtabs { display: flex; flex: 1; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
   /* More tabs than the strip shows: a chevron at each end that has more, which a mouse has no other way to scroll to. */
@@ -1498,26 +1498,35 @@
   .chat .previewtab .tablabel { font-family: var(--mono); font-size: 11px; color: var(--faint); }
   .chat .previewtab:hover { color: var(--ink); }
   .chat .previewtab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
-  .chat .previews .preview[hidden] { display: none; }
+  /* A preview whose tab is not picked stays laid out, out of sight and out of the flow: a PDF viewer taken out of the
+     layout loads its document again each time it is shown. Clipped by the shelf, it adds nothing to the scroll. */
+  .chat .previews .preview[hidden] { display: flex; position: absolute; top: 0; left: 0; right: 0; visibility: hidden; pointer-events: none; }
   .chat .previews.tabbed .preview > .linklabel, .chat .previews.tabbed .cardhead .linklabel { display: none; }
   /* Each preview carries the label its link reads as in the message: in the first line of a card, and in the corner of
      an image, a video or a page, over a ground of its own so it reads on any picture. */
   .chat .previews .preview { position: relative; display: flex; flex-direction: column; align-items: flex-start; max-width: 100%; min-width: 0; }
-  .chat .previews .preview:has(> .pdf), .chat .previews .preview:has(> .card) { align-self: stretch; }
+  /* Every preview stands across the message: a picture or a video whole at its own proportions up to its own size, a
+     page in its card. */
+  .chat .previews .preview { align-self: stretch; }
+  .chat .previews .preview > a { display: block; align-self: stretch; }
+  /* A PDF in a frame its corner resizes as a box to write in resizes, the foot of the frame left to that corner, which
+     the page would otherwise cover, taking the drag. */
+  .chat .previews .viewbox { align-self: stretch; box-sizing: border-box; height: 252px; min-height: 80px; padding-bottom: 12px; overflow: hidden; resize: vertical; border: 1px solid var(--rule); border-radius: 6px; background: var(--surface); }
   .chat .previews .linklabel { font-family: var(--mono); font-size: 11px; color: var(--muted); }
   /* On a picture, a tab tucked into its top left corner, following the rounding of the corner it sits in: dark glass
      reads on any picture, light or dark. */
   .chat .previews .preview > .linklabel { position: absolute; top: 1px; left: 1px; padding: 2px 8px 3px 7px; border-radius: 5px 0 6px 0; background: rgb(13 17 23 / 62%); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px); color: #f2f5fa; font-family: var(--sans); font-size: 10.5px; font-weight: 600; letter-spacing: 0.02em; line-height: 14px; pointer-events: none; }
   .chat .previews .carries { margin-top: 0; }
-  /* A picture or a video shown at the size a page is (see '.pdf'), to be read where it stands. */
   /* A picture or a video stands at its height before it loads, so landing moves nothing under it. */
   .chat .said .carries { width: auto; height: 160px; object-fit: contain; }
-  .chat .said .previews .carries { max-width: min(100%, 520px); height: 280px; max-height: none; }
+  /* Across the message as far as its own size goes: a picture or a video is never drawn larger than it is. */
+  .chat .said .previews .carries { display: block; width: auto; max-width: 100%; height: auto; max-height: none; }
   /* On a video, whose own buttons stand at its top left on a phone, the label takes the other corner. */
   .chat .previews .preview:has(> video) > .linklabel { left: auto; right: 1px; border-radius: 0 5px 0 6px; }
   .chat a.ondisk.short { font-family: inherit; font-size: inherit; }
-  .chat .said .pdf, .chat .previews .pdf { width: 100%; max-width: 520px; height: 240px; border: 1px solid var(--rule); border-radius: 6px; background: var(--surface); }
-  .chat .card { display: flex; gap: 10px; min-width: 0; max-width: min(100%, 520px); box-sizing: border-box; padding: 7px 10px; background: var(--surface-sunk); border-left: 3px solid var(--rule-strong); border-radius: 0 6px 6px 0; }
+  .chat .said .pdf { width: 100%; height: 240px; border: 1px solid var(--rule); border-radius: 6px; background: var(--surface); }
+  .chat .previews .viewbox .pdf { display: block; height: 100%; border: 0; border-radius: 0; }
+  .chat .card { display: flex; gap: 10px; align-self: stretch; min-width: 0; box-sizing: border-box; padding: 7px 10px; background: var(--surface-sunk); border-left: 3px solid var(--rule-strong); border-radius: 0 6px 6px 0; }
   .chat .card:empty { display: none; }
   .chat .card .words { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
   .chat .card .site { color: var(--muted); font-size: 11.5px; }
@@ -1531,10 +1540,9 @@
   .chat .card .readall svg { width: 12px; height: 12px; transform: rotate(-90deg); transition: transform 0.1s; }
   .chat .card .readall[aria-expanded="true"] svg { transform: none; }
   /* Unfolded, a file takes the width of the message, and its first lines give way to it. */
-  /* A file on disk takes the width of the message from the first frame, its lines having the room to read: a card of a
-     page keeps its measure. */
-  .chat .card:has(.cardhead) { align-self: stretch; max-width: 100%; }
-  .chat .card:has(.cardhead) .words { flex: 1 1 auto; }
+  /* Every card takes the width of the message, a page's as a file's, so the cards of one message, read tab after tab,
+     all stand alike. */
+  .chat .card .words { flex: 1 1 auto; }
   .chat .card:has(.whole) :is(.lines, .words > .text) { display: none; }
   .chat .card .lines { max-width: 100%; }
   /* A file read whole under its card stands in the thread at its full length, read as the thread is scrolled: a box
@@ -3653,9 +3661,15 @@
         // Shown at its first frame rather than as a dark box: a browser draws no frame of a video it has not played.
         item.append(Object.assign(document.createElement("video"), { className: "carries", src: `${src}#t=0.1`, controls: true, preload: "metadata" }), label);
       } else if (kind === "pdf") {
-        // Its first page across the width, without the viewer's toolbar, which a preview this small has no room for.
-        // Loaded once in sight (see 'inSight').
-        const frame = item.appendChild(Object.assign(document.createElement("iframe"), { className: "pdf", title: link }));
+        // Its first page across the width, without the viewer's toolbar, in a frame whose corner resizes it, the height
+        // given kept for the file (see '.viewbox'). Loaded once in sight (see 'inSight').
+        const view = item.appendChild(document.createElement("div"));
+        view.className = "viewbox";
+        if (viewHeights.has(src)) view.style.height = viewHeights.get(src);
+        new ResizeObserver(() => {
+          if (view.style.height) viewHeights.set(src, view.style.height);
+        }).observe(view);
+        const frame = view.appendChild(Object.assign(document.createElement("iframe"), { className: "pdf", title: link }));
         frame.dataset.src = `${src}#toolbar=0&view=FitH`;
         item.append(label);
       } else {
@@ -3765,6 +3779,8 @@
 
   // Which of the previews of each message is shown, by message, kept as the thread is drawn again.
   const previewPicked = new Map();
+  // The height the reader gave the frame of a PDF, by its address, kept as the thread is drawn again.
+  const viewHeights = new Map();
   // Which files of each message are read whole under their card, by message and path, kept as the thread is drawn again
   // for each message said in it.
   const filesUnfolded = new Set();
