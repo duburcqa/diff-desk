@@ -6182,6 +6182,32 @@ def test_the_chat_pins_messages_over_a_thread_and_opens_its_reports_in_place(pag
     assert not any(message.get("pinned") for message in desk.get("/chat")["messages"] if message["thread"] == thread)
 
 
+def test_a_link_in_a_report_opens_another_site_in_a_tab_of_its_own(page, desk, site, tmp_path):
+    report = tmp_path / "plan.html"
+    (tmp_path / "audit.html").write_text('<h1 id="audit">Audit</h1>')
+    links = f'<a id="away" href="{site}/page.html">site</a><a id="here" href="audit.html">audit</a>'
+    report.write_text(f'<h1 id="plan">Plan</h1>{links}')
+    thread = desk.post("/chat", {"title": "Planned", "text": f"The plan {report}", "report": str(report)}, agent=AGENT)
+    page.evaluate("() => loadNotes()")
+    page.locator("#chatopen").click()
+    page.locator(f".chat .topic[data-thread='{thread['thread']}']").click()
+    page.locator("#chatreports .reportchip").click()
+    inside = page.frame_locator("#chatviewframe")
+    inside.locator("#plan").wait_for()
+    # Another site opens in a tab of its own, out of the report's sandbox, where its scripts run: shown in the viewer, a
+    # site that refuses to be framed left it blank. The report stays where it was read.
+    with page.context.expect_page() as opened:
+        inside.locator("#away").click()
+    away = opened.value
+    away.wait_for_load_state()
+    assert away.url == f"{site}/page.html"
+    assert away.evaluate("() => typeof localStorage.length") == "number"
+    away.close()
+    # A page of the report itself opens in the viewer.
+    inside.locator("#here").click()
+    inside.locator("#audit").wait_for()
+
+
 def test_math_in_a_message_of_the_chat_is_drawn(page, desk):
     said = (
         "The energy identity $\\Delta(K + U) = \\langle v_+, d \\rangle_M$ holds, and in full\n\n"

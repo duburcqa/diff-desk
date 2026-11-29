@@ -4054,7 +4054,7 @@
     drawChat();
     const isPage = !key || /\.(?:html?|svg)$/i.test(source);
     const src = key ? `report/${key}/${encodeURIComponent(source.split("/").pop())}` : source;
-    showInViewer(src, reportName(message.report), isPage ? `allow-scripts allow-popups allow-forms${key ? "" : " allow-same-origin"}` : null);
+    showInViewer(src, reportName(message.report), isPage ? `allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms${key ? "" : " allow-same-origin"}` : null);
   }
 
   // Shows a report or a file in place of the chat, closed by its own button or a phone's back. A file opened from

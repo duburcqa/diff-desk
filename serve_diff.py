@@ -295,8 +295,16 @@ ISSUE_SAYS = "{title, state, who: .user.login, merged: .pull_request.merged_at}"
 # How much of a page is read for what it says of itself, and how long it is waited for: its head is all that is wanted.
 PAGE_READ = 512 * 1024
 PAGE_WAIT = 5.0
-# What a page of a report pinned in the chat is given first (see '_report').
-REPORT_FIT = b"<style>img, video, canvas, svg { max-width: 100%; height: auto; }</style>\n"
+# What a page of a report pinned in the chat is given first (see '_report'): its pictures fit the width it is read at,
+# and a link to another site opens in a tab of its own. Followed inside the chat's viewer, a site that refuses to be
+# shown in a frame, as GitHub does, left the viewer blank. A link within the report stays in the viewer.
+REPORT_FIT = (
+    b"<style>img, video, canvas, svg { max-width: 100%; height: auto; }</style>\n"
+    b"<script>addEventListener('click', (event) => {"
+    b" const link = event.target.closest && event.target.closest('a[href]');"
+    b" if (link && link.origin !== location.origin && !link.target) { link.target = '_blank'; link.rel = 'noopener'; }"
+    b" }, true);</script>\n"
+)
 # A paper named by its DOI, at doi.org or in the address of its publisher's page, which most publishers refuse to show a
 # program: the resolver says what it is, asked for its citation rather than its page.
 DOI_RESOLVER = os.environ.get("DIFF_DESK_DOI_RESOLVER", "https://doi.org")
@@ -2321,7 +2329,9 @@ class Handler(BaseHTTPRequestHandler):
             self._send(404)
             return
         kind = mimetypes.guess_type(wanted.name)[0] or "application/octet-stream"
-        sandbox = ("Content-Security-Policy", "sandbox allow-scripts allow-popups allow-forms")
+        # A tab a report opens leaves the sandbox: a site sandboxed, with no storage of its own, breaks.
+        allowed = "allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms"
+        sandbox = ("Content-Security-Policy", f"sandbox {allowed}")
         body = wanted.read_bytes()
         # Its pictures fit the width it is read at, a report being as often read in the narrow viewer of the chat: one
         # with no rule of its own showed its figures at their own size, far wider than the viewer. Said first in its
