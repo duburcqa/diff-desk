@@ -1650,6 +1650,11 @@
   .chat .reportcard { margin-top: 6px; padding: 6px 10px; border: 1px solid var(--rule); border-radius: 6px; background: var(--surface-sunk); }
   /* A report opened fills the chat, the way back at the top right. */
   .chat .viewer:not([hidden]) { position: absolute; inset: 0; z-index: 5; display: flex; flex-direction: column; background: var(--surface); }
+  /* Under the pointer, what the viewer shows scrolls alone: a report read to its end carried the wheel on into the diff,
+     which slid the chat away with it. The room of the page's bar is kept, so nothing moves sideways. */
+  @media (hover: hover) {
+    html[data-viewing="true"] { overflow: hidden; scrollbar-gutter: stable; }
+  }
   .chat .viewer .viewhead { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 0 4px 0 12px; border-bottom: 1px solid var(--rule); }
   .chat .viewer .viewhead span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; font-size: 13px; }
   .chat .viewer .viewhead a, .chat .viewer .viewhead button { display: grid; place-items: center; width: 36px; height: 36px; color: var(--muted); background: transparent; border: 0; border-radius: 6px; font-size: 18px; text-decoration: none; cursor: pointer; }
@@ -4042,9 +4047,13 @@
     if (isPhone()) history.pushState({ ...(history.state || {}), report: true }, "");
   }
 
+  els.chatviewer.addEventListener("pointerenter", () => (document.documentElement.dataset.viewing = "true"));
+  els.chatviewer.addEventListener("pointerleave", () => delete document.documentElement.dataset.viewing);
+
   function closeReport(isBack) {
     if (els.chatviewer.hidden) return;
     els.chatviewer.hidden = true;
+    delete document.documentElement.dataset.viewing;
     const frame = els.chatviewframe.cloneNode(false);
     frame.removeAttribute("src");
     els.chatviewframe.replaceWith(frame);

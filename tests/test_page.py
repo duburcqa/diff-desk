@@ -6008,8 +6008,11 @@ def test_a_long_chat_thread_is_built_from_its_foot_as_it_is_read(page, desk):
     assert drawn.last.locator(".said").inner_text() == "word 128"
     assert page.locator(".chat .earlier").inner_text() == "70 earlier messages"
     # Scrolled up to, the earlier ones are built in their turn, the message being read left where it stood.
+    # Scrolled by the reader, which a wheel says: a scroll the page makes by itself leaves the reader held where the
+    # thread put them, at its foot.
     read = """() => {
       const rows = document.getElementById('chatrows');
+      rows.dispatchEvent(new WheelEvent('wheel', { deltaY: -1 }));
       rows.scrollTop = 0;
       const room = rows.getBoundingClientRect();
       const lines = [...document.querySelectorAll('.chat .msg')];
@@ -6121,6 +6124,12 @@ def test_the_chat_pins_messages_over_a_thread_and_opens_its_reports_in_place(pag
     assert page.frame_locator("#chatviewframe").locator("#said").inner_text() == "Benchmark"
     # Its scripts run, a report being as often a page that draws its own plots.
     assert page.frame_locator("#chatviewframe").locator("#ran").inner_text() == "ran"
+    # Scrolled under the pointer, it scrolls alone: read to its end, it carries nothing on into the diff behind it.
+    box = page.locator("#chatviewer").bounding_box()
+    page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
+    page.mouse.wheel(0, 3000)
+    page.wait_for_timeout(300)
+    assert page.evaluate("() => scrollY") == 0
     # Closed from its top right corner, the chat it stood over is as it was.
     page.locator("#chatviewclose").click()
     assert not page.locator("#chatviewer").is_visible()
