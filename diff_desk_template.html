@@ -1446,7 +1446,10 @@
   /* Who watches, on a line of its own under the buttons of the head. */
   .chat .present { flex-basis: calc(100% + 24px); margin: 0 -12px; padding: 4px 12px; color: var(--muted); font-size: 11.5px; border-top: 1px solid var(--rule); }
   .chat .present .name { color: var(--voice, var(--accent)); font-weight: 600; }
-  .chat .talk { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; }
+  /* The box every message is placed in, the hidden copy KaTeX keeps of each formula included: placed instead in the
+     chat around it, those copies stood as deep as the thread runs, outside its scroll, and stretched the page under the
+     diff by as much. */
+  .chat .talk { position: relative; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; }
   .chat .topic {
     display: flex;
     flex-direction: column;

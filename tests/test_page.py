@@ -6168,6 +6168,14 @@ def test_math_in_a_message_of_the_chat_is_drawn(page, desk):
     # Code stays code, and money stays words.
     assert message.locator("code").inner_text() == "$not_math$"
     assert "costs $5 and $10." in message.locator(".said").inner_text()
+    # Said at the foot of a long thread, it stretches nothing outside it: the page ends where the diff does.
+    for line in range(40):
+        desk.post("/chat", {"thread": opened["thread"], "text": f"word {line}"}, agent=AGENT)
+    last = desk.post("/chat", {"thread": opened["thread"], "text": said}, agent=AGENT)
+    page.evaluate("() => loadNotes()")
+    page.wait_for_function(f"() => document.querySelectorAll(`.chat .msg[data-id='{last['id']}'] .katex`).length === 2")
+    main = "document.getElementById('main').getBoundingClientRect().bottom + scrollY"
+    assert page.evaluate(f"() => document.documentElement.scrollHeight - ({main})") < 1
 
 
 def test_the_previews_of_a_message_are_tabs_over_one_at_a_time(page, desk, tmp_path):
