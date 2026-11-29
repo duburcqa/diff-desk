@@ -6034,6 +6034,30 @@ def test_a_long_chat_thread_is_built_from_its_foot_as_it_is_read(page, desk):
     assert first.is_visible()
 
 
+def test_a_message_said_in_a_thread_is_added_under_it(page, desk):
+    opened = desk.post("/chat", {"title": "Added to", "text": "the first word"}, agent=AGENT)
+    second = desk.post("/chat", {"thread": opened["thread"], "text": "the second word"}, agent=AGENT)
+    page.evaluate("() => loadNotes()")
+    page.locator("#chatopen").click()
+    page.locator(f".chat .topic[data-thread='{opened['thread']}']").click()
+    page.locator(f".chat .msg[data-id='{second['id']}']").wait_for()
+    page.evaluate(f"() => {{ window.held = document.querySelector(`.chat .msg[data-id='{opened['id']}']`); }}")
+    # Said at its foot, a message is added under the thread, the messages already drawn left as they stand: drawing
+    # them all again, previews included, is what kept a message sent waiting.
+    third = desk.post("/chat", {"thread": opened["thread"], "text": "the third word"}, agent=AGENT)
+    page.evaluate("() => loadNotes()")
+    page.locator(f".chat .msg[data-id='{third['id']}']").wait_for()
+    order = "() => [...document.querySelectorAll('.chat .msg')].map((line) => Number(line.dataset.id))"
+    assert page.evaluate(order) == [opened["id"], second["id"], third["id"]]
+    held = f"() => window.held === document.querySelector(`.chat .msg[data-id='{opened['id']}']`)"
+    assert page.evaluate(held)
+    # An answer to an earlier message stands under the message it answers.
+    answer = desk.post("/chat", {"thread": opened["thread"], "text": "an answer", "on": opened["id"]}, agent=AGENT)
+    page.evaluate("() => loadNotes()")
+    page.locator(f".chat .msg[data-id='{answer['id']}']").wait_for()
+    assert page.evaluate(order) == [opened["id"], answer["id"], second["id"], third["id"]]
+
+
 def test_a_chat_thread_opens_on_its_latest_word(page, desk):
     opened = desk.post("/chat", {"title": "Read from its latest word", "text": "the first word"}, agent=AGENT)
     for line in range(6):

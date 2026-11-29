@@ -2364,7 +2364,7 @@
   // being opened), and per thread the last message the reader has had on screen, kept in this browser.
   // `folded` holds the messages the reader folded, `answering` the message the box answers, `editing` the message being
   // reworded and its draft: each outlives the redraws a thread goes through while it is read.
-  const chat = { messages: [], open: null, read: {}, drawn: null, drawnThread: null, folded: new Set(), answering: null, editing: null, actsOut: new Set(), reportsSeen: {}, place: null, shown: 0, order: [] };
+  const chat = { messages: [], open: null, read: {}, drawn: null, drawnThread: null, folded: new Set(), answering: null, editing: null, actsOut: new Set(), reportsSeen: {}, place: null, shown: 0, order: [], drawnUpTo: 0 };
   // A selection is a span of rendered rows, held as the row order within the file rather than as line numbers on one
   // side, which is what lets one range cover removed and added lines together.
   const sel = { path: null, from: null, to: null };
@@ -3290,23 +3290,41 @@
     // Drawn again only for what moved, so a thread being read keeps its place between two rounds that heard nothing.
     // Reactions are no reason either: given far more often than anything else moves, each redraws its own chips alone
     // (see drawReactions).
-    const changed = chat.messages.map((m) => `${m.id}:${(m.edits || []).length}:${Boolean(m.deleted)}:${Boolean(m.pinned)}:${m.report && m.report.at}`);
     // Folding is no reason to draw a thread again: it hides and shows the lines already drawn (see the fold below).
     const held = [chat.editing && chat.editing.id, chat.reportsSeen];
-    const drawing = JSON.stringify([chat.open, changed, isThread ? null : chat.read, data.viewer, held, chat.shown]);
-    if (drawing === chat.drawn) {
+    const drawingOf = (said, shown) => {
+      const changed = said.map((m) => `${m.id}:${(m.edits || []).length}:${Boolean(m.deleted)}:${Boolean(m.pinned)}:${m.report && m.report.at}`);
+      return JSON.stringify([chat.open, changed, isThread ? null : chat.read, data.viewer, held, shown]);
+    };
+    if (drawingOf(chat.messages, chat.shown) === chat.drawn) {
       drawReactions();
       return;
     }
+    // Said since the thread on screen was drawn, at its foot and answering nothing, is added under it: the messages
+    // already drawn stay as they stand, their previews with them, which drawing them all again would build and ask the
+    // desk for anew, so a message sent waited on the whole thread being laid out again.
+    const fresh = chat.messages.filter((message) => message.id > chat.drawnUpTo);
+    const added = fresh.filter((message) => message.thread === chat.open);
+    const isAdded =
+      isThread &&
+      chat.drawnThread === chat.open &&
+      fresh.length > 0 &&
+      added.every((message) => !message.on && !message.pinned && !message.report) &&
+      drawingOf(chat.messages.filter((message) => message.id <= chat.drawnUpTo), chat.shown) === chat.drawn;
+    // The messages added counted among the ones shown, so a thread drawn again later starts at the same message.
+    if (isAdded) chat.shown += added.length;
+    chat.drawnUpTo = Math.max(0, ...chat.messages.map((message) => message.id));
     const atFoot = els.chatrows.scrollHeight - els.chatrows.scrollTop - els.chatrows.clientHeight < 40;
     const place = atFoot ? { atFoot: true } : chatPlace();
-    chat.drawn = drawing;
-    els.chatrows.replaceChildren();
-    // The pins and the reports are a thread's, and the list of threads has none.
-    els.chatpins.hidden = els.chatreports.hidden = true;
+    chat.drawn = drawingOf(chat.messages, chat.shown);
+    if (!isAdded) {
+      els.chatrows.replaceChildren();
+      // The pins and the reports are a thread's, and the list of threads has none.
+      els.chatpins.hidden = els.chatreports.hidden = true;
+    }
     if (isThread) {
       const messages = threads.get(chat.open);
-      drawPins(messages);
+      if (!isAdded) drawPins(messages);
       // Each answer under what it answers, in the order said within each level, knowing every message it stands under.
       const known = new Set(messages.map((message) => message.id));
       const under = new Map();
@@ -3329,8 +3347,8 @@
       // Drawn from its foot, the messages above the ones shown built as the reader scrolls up to them (see CHAT_SHOWN).
       chat.order = placed.map(({ message }) => message.id);
       const shownFrom = Math.max(0, placed.length - chat.shown);
-      earlierSeen.disconnect();
-      if (shownFrom) {
+      if (!isAdded) earlierSeen.disconnect();
+      if (shownFrom && !isAdded) {
         const earlier = els.chatrows.appendChild(document.createElement("button"));
         earlier.type = "button";
         earlier.className = "earlier";
@@ -3338,7 +3356,8 @@
         earlier.addEventListener("click", showEarlier);
         earlierSeen.observe(earlier);
       }
-      for (const { message, above, below } of placed.slice(shownFrom)) {
+      const drawn = isAdded ? added.map((message) => ({ message, above: [], below: 0 })) : placed.slice(shownFrom);
+      for (const { message, above, below } of drawn) {
         const line = document.createElement("div");
         line.className = "msg";
         line.dataset.id = String(message.id);
