@@ -3679,8 +3679,9 @@ def test_a_phone_shows_one_screen_at_a_time_and_goes_back_from_it(phone, desk):
     phone.wait_for_function("() => !document.body.classList.contains('chat-open')")
     assert shown() == {"files": False, "chat": False, "log": False}
     # The settings open from the dock's first row, and close on the way back as the screens do.
+    # The settings take the screen under the dock as the other screens do, the diff's icon no longer marked.
     phone.tap("#docksettings")
-    assert phone.locator("#settings .body").is_visible()
+    assert (fills("#settings"), phone.get_attribute("#dockdiff", "aria-pressed")) == (True, "false")
     phone.go_back()
     phone.wait_for_function("() => document.getElementById('settings').dataset.open === 'false'")
     # What the bar does, the dock's '...' does as well, and the find box opened from there, which a phone has no key

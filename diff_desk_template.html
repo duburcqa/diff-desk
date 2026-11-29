@@ -1910,6 +1910,17 @@
     }
     .chat .grip { display: none; }
     .log[data-open="true"] { inset: var(--head) 0 var(--foot, 0px); width: auto; max-height: none; border: 0; border-radius: 0; padding: 12px 10px; }
+    /* The settings take the screen under the dock as the other screens do, each setting saying what it does under its
+       name: a phone has no pointer to show it beside the panel. */
+    .settings[data-open="true"] { inset: var(--head) 0 var(--foot, 0px); }
+    .settings > .body { width: auto; max-width: none; height: 100%; box-sizing: border-box; padding: 8px 6px 16px; overflow-y: auto; overscroll-behavior: contain; border: 0; border-radius: 0; box-shadow: none; }
+    .settings .group h3 { margin: 10px 10px 4px; font-size: 12px; }
+    .setting { padding: 10px; font-size: 15px; }
+    .setting small { position: static; width: auto; height: auto; overflow: visible; clip-path: none; white-space: normal; color: var(--muted); font-size: 12.5px; line-height: 1.4; }
+    #settingtip { display: none; }
+    .deskrow { padding: 8px 10px; }
+    .deskrow .name { font-size: 15px; }
+    .deskrow small { font-size: 12.5px; }
     #logmove, #logsize { display: none; }
     .log .actions, .log .head { flex-wrap: wrap; }
     #logcount { white-space: nowrap; }
@@ -9382,7 +9393,7 @@
       button.setAttribute("aria-pressed", String(open.includes(name)));
     }
     // The file list is a way through the diff, so the diff's icon stays marked over it.
-    els.dockdiff.setAttribute("aria-pressed", String(!["log", "chat"].some((name) => open.includes(name))));
+    els.dockdiff.setAttribute("aria-pressed", String(!["log", "chat", "settings"].some((name) => open.includes(name))));
     els.docksettings.setAttribute("aria-pressed", String(open.includes("settings")));
     if (!isPhone()) {
       screenOn = null;
@@ -9603,6 +9614,11 @@
     if (!open) return;
     drawAuthors();
     drawDesks();
+    // Under its button on a desk, across the screen on a phone (see '.settings').
+    if (isPhone()) {
+      els.settings.style.left = "";
+      return;
+    }
     const box = els.settingsopen.getBoundingClientRect();
     const edge = document.documentElement.clientWidth - els.settings.firstElementChild.offsetWidth - 8;
     els.settings.style.left = `${Math.max(8, Math.min(box.left, edge))}px`;
