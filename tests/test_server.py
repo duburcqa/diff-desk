@@ -2323,6 +2323,8 @@ def test_a_link_of_the_chat_is_shown_by_what_it_says_of_itself(desk, site, resol
     script.write_text("".join(f"line_{index} = {index}\n" for index in range(20)))
     card = json.loads(ask(f"/unfurl?url={urllib.parse.quote(str(script))}")[1])
     assert (card["title"], card["code"]) == ("audit.py", "\n".join(f"line_{index} = {index}" for index in range(8)))
+    # And opened, shown as the plain text it is, which a phone shows where it opens a blank page for a file to save.
+    assert ask(f"/file?path={urllib.parse.quote(str(script))}") == ("text/plain", script.read_bytes())
 
 
 def test_a_file_named_on_disk_opens_on_this_machine_alone(desk, tmp_path):

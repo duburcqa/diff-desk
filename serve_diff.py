@@ -2093,12 +2093,16 @@ class Handler(BaseHTTPRequestHandler):
         if not given.is_absolute() or not given.is_file():
             self._send(404)
             return
-        kind = SHOWABLE.get(given.suffix.lower())
+        # Code, logs, data and words are shown as the plain text they are: saved instead, a phone opens a blank page for
+        # them. A page of HTML stays saved, since shown here it would run on the desk's own address.
+        is_text = given.suffix.lower() in (LINED | WORDED) - {".html", ".htm"}
+        kind = "text/plain; charset=utf-8" if is_text else SHOWABLE.get(given.suffix.lower())
         saved = f"attachment; filename*=UTF-8''{quote(given.name)}"
         self.send_response(200)
         self.send_header("Content-Type", kind or "application/octet-stream")
         self.send_header("Content-Length", str(given.stat().st_size))
         self.send_header("Cache-Control", "no-store")
+        self.send_header("X-Content-Type-Options", "nosniff")
         if kind is None:
             self.send_header("Content-Disposition", saved)
         self.end_headers()

@@ -6186,6 +6186,8 @@ def test_the_previews_of_a_message_are_tabs_over_one_at_a_time(page, desk, tmp_p
     # More tabs than the strip shows: a chevron leads to them, and none is offered toward the start.
     earlier, later = message.locator(".tabshift").first, message.locator(".tabshift").last
     later.wait_for()
+    # Across alone: nothing of the strip stands below its room, which a swipe on a phone would scroll it down by.
+    assert message.locator(".previewtabs").evaluate("(strip) => strip.scrollHeight <= strip.clientHeight")
     assert not earlier.is_visible()
     sight = "(id) => document.querySelector(`.chat .msg[data-id='${id}'] .previewtabs`).getBoundingClientRect().right"
     assert tabs.last.bounding_box()["x"] > page.evaluate(sight, opened["id"])
