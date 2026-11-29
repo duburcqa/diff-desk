@@ -6110,9 +6110,12 @@ def test_a_message_of_the_chat_is_reacted_to_from_beside_it(page, desk):
 
 def test_the_chat_pins_messages_over_a_thread_and_opens_its_reports_in_place(page, desk, tmp_path):
     report = tmp_path / "report.html"
-    ran = '<p id="ran"></p><script>document.getElementById("ran").textContent = "ran"</script>'
+    ran = (
+        '<p id="ran"></p><script>document.getElementById("ran").textContent = "ran"</script>'
+        '<canvas id="wide" width="3000" height="30"></canvas>'
+    )
     named = "Contact jitter over every tolerance, with the spectra, the stored checks and the restart"
-    report.write_text(f'<title>{named}</title><h1 id="said">Benchmark</h1>{ran}')
+    report.write_text(f'<!doctype html><head><title>{named}</title></head><h1 id="said">Benchmark</h1>{ran}')
     opened = desk.post("/chat", {"title": "Read this first", "text": "the jitter is the warm start"}, agent=AGENT)
     thread = opened["thread"]
     pinning = {"thread": thread, "text": f"Pinned {report}, with every run", "report": str(report)}
@@ -6145,9 +6148,16 @@ def test_the_chat_pins_messages_over_a_thread_and_opens_its_reports_in_place(pag
     shown, held = page.locator("#chatviewer").bounding_box(), page.locator("#chat").bounding_box()
     assert all(abs(shown[side] - held[side]) <= 1 for side in ("x", "y", "width", "height"))
     assert "allow-same-origin" not in frame.get_attribute("sandbox")
-    assert page.frame_locator("#chatviewframe").locator("#said").inner_text() == "Benchmark"
-    # Its scripts run, a report being as often a page that draws its own plots.
-    assert page.frame_locator("#chatviewframe").locator("#ran").inner_text() == "ran"
+    # Its scripts run, a report being as often a page that draws its own plots, and a figure wider than the viewer fits
+    # it, the report keeping the standards mode its doctype asks for.
+    assert page.frame_locator("#chatviewframe").locator("html").evaluate(
+        """() => [
+          document.getElementById('said').textContent,
+          document.getElementById('ran').textContent,
+          document.getElementById('wide').getBoundingClientRect().width <= innerWidth,
+          document.compatMode,
+        ]"""
+    ) == ["Benchmark", "ran", True, "CSS1Compat"]
     # Scrolled under the pointer, it scrolls alone: read to its end, it carries nothing on into the diff behind it.
     box = page.locator("#chatviewer").bounding_box()
     page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
