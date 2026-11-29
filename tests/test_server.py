@@ -1,6 +1,7 @@
 """The desk's endpoints: what it serves, what it records, and how an agent reads the comments back out."""
 
 import concurrent.futures
+import http.client
 import json
 import os
 import pathlib
@@ -1560,7 +1561,8 @@ def test_serving_over_a_desk_started_from_other_code_replaces_it(repo, tmp_path)
         try:
             with urllib.request.urlopen(request, timeout=10) as answer:
                 return json.loads(answer.read() or b"null")
-        except (urllib.error.URLError, OSError):
+        # The desk being replaced may go down as it answers, its answer cut short.
+        except (urllib.error.URLError, OSError, http.client.HTTPException):
             return None
 
     started = serve(other)
