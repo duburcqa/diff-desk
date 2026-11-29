@@ -6283,11 +6283,13 @@ def test_a_file_opened_from_another_device_is_shown_in_the_desk(browser, desk, t
         far.wait_for_selector("section.file")
         far.evaluate("(id) => reachMessage(id)", opened["id"])
         # Opened in the desk, in place of the chat with the way back to it, where a tab of its own left a phone's app
-        # with no way back.
+        # with no way back. Code is drawn by the page in its own colours, as a card unfolds it: a phone in its dark
+        # scheme draws plain text white, which the frame of the viewer showed on white.
         far.locator(f".chat .msg[data-id='{opened['id']}'] .card .title").click()
         far.locator("#chatviewer").wait_for()
         assert far.locator("#chatviewtitle").inner_text() == "probe.py"
-        assert far.frame_locator("#chatviewframe").locator("body").inner_text().strip() == "print('pass 6')"
+        assert far.locator("#chatviewtext .whole code").inner_text().strip() == "print('pass 6')"
+        assert not far.locator("#chatviewframe").is_visible()
         far.locator("#chatviewclose").click()
         far.locator("#chatviewer").wait_for(state="hidden")
     finally:
