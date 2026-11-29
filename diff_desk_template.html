@@ -1485,7 +1485,9 @@
   .chat .previews { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; margin-top: 6px; }
   /* Several previews of a message are tabs over one at a time, the labels then on the tabs rather than on them. */
   .chat .previews.tabbed { position: relative; overflow: clip; gap: 6px; }
-  .chat .previewbar { display: flex; align-items: stretch; align-self: stretch; min-width: 0; border-bottom: 1px solid var(--rule); }
+  /* Its rule drawn inside it, under the tabs, which the picked tab's underline covers: a tab reaching below the strip to
+     cover a border made the strip a pixel taller than its room, which a swipe on a phone then scrolled it down by. */
+  .chat .previewbar { display: flex; align-items: stretch; align-self: stretch; min-width: 0; box-shadow: inset 0 -1px 0 var(--rule); }
   .chat .previewtabs { display: flex; flex: 1; gap: 4px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
   /* More tabs than the strip shows: a chevron at each end that has more, which a mouse has no other way to scroll to. */
   .chat .tabshift { display: none; flex: none; place-items: center; width: 22px; margin-bottom: 1px; padding: 0; color: var(--muted); background: transparent; border: 0; border-radius: 4px; cursor: pointer; }
@@ -1494,7 +1496,7 @@
   .chat .tabshift:disabled { visibility: hidden; }
   .chat .tabshift svg { width: 11px; height: 11px; }
   .chat .previewtabs::-webkit-scrollbar { display: none; }
-  .chat .previewtab { flex: none; max-width: 240px; margin-bottom: -1px; padding: 4px 8px; overflow: hidden; color: var(--muted); background: transparent; border: 0; border-bottom: 2px solid transparent; font: inherit; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+  .chat .previewtab { flex: none; max-width: 240px; padding: 4px 8px; overflow: hidden; color: var(--muted); background: transparent; border: 0; border-bottom: 2px solid transparent; font: inherit; font-size: 12px; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
   .chat .previewtab .tablabel { font-family: var(--mono); font-size: 11px; color: var(--faint); }
   .chat .previewtab:hover { color: var(--ink); }
   .chat .previewtab[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--accent); }
