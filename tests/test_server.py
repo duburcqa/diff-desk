@@ -2204,7 +2204,8 @@ def test_the_chat_pins_messages_over_a_thread_and_reports_under_it(desk, tmp_pat
     assert (report["pinned"], report["report"]["source"]) == (True, str(folder / "index.html"))
     key = report["report"]["key"]
     with urllib.request.urlopen(f"{desk.url}/report/{key}/index.html", timeout=30) as answer:
-        assert answer.read() == b'<title>Contact jitter</title><img src="plot.svg">'
+        # Whole, after what the desk says first to fit its pictures to the width it is read at.
+        assert answer.read().endswith(b'<title>Contact jitter</title><img src="plot.svg">')
         # Run in a sandbox wherever it is opened, so its scripts never act as the reader on this desk.
         assert answer.headers["Content-Security-Policy"].startswith("sandbox")
     with urllib.request.urlopen(f"{desk.url}/report/{key}/plot.svg", timeout=30) as answer:

@@ -295,6 +295,8 @@ ISSUE_SAYS = "{title, state, who: .user.login, merged: .pull_request.merged_at}"
 # How much of a page is read for what it says of itself, and how long it is waited for: its head is all that is wanted.
 PAGE_READ = 512 * 1024
 PAGE_WAIT = 5.0
+# What a page of a report pinned in the chat is given first (see '_report').
+REPORT_FIT = b"<style>img, video, canvas, svg { max-width: 100%; height: auto; }</style>\n"
 # A paper named by its DOI, at doi.org or in the address of its publisher's page, which most publishers refuse to show a
 # program: the resolver says what it is, asked for its citation rather than its page.
 DOI_RESOLVER = os.environ.get("DIFF_DESK_DOI_RESOLVER", "https://doi.org")
@@ -2320,7 +2322,15 @@ class Handler(BaseHTTPRequestHandler):
             return
         kind = mimetypes.guess_type(wanted.name)[0] or "application/octet-stream"
         sandbox = ("Content-Security-Policy", "sandbox allow-scripts allow-popups allow-forms")
-        self._send(200, wanted.read_bytes(), kind, headers=(sandbox,))
+        body = wanted.read_bytes()
+        # Its pictures fit the width it is read at, a report being as often read in the narrow viewer of the chat: one
+        # with no rule of its own showed its figures at their own size, far wider than the viewer. Said first in its
+        # head, the rule gives way to any size the report sets, and after its doctype, which nothing may come before.
+        if kind == "text/html":
+            opening = re.search(rb"<head\b[^>]*>|<!doctype[^>]*>", body, re.IGNORECASE)
+            at = opening.end() if opening else 0
+            body = body[:at] + REPORT_FIT + body[at:]
+        self._send(200, body, kind, headers=(sandbox,))
 
     def _chat_drop(self):
         """Delete a message of the chat. One that opens its thread, or that answers stand under, leaves a line saying it
