@@ -540,7 +540,8 @@
   .bar .a { background: var(--add-gutter); }
   .bar .d { background: var(--del-gutter); }
 
-  main { padding: 16px 2px 60vh; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  /* The page ends where its last file ends: a jump to one of the last files lands as far down as the page goes. */
+  main { padding: 16px 2px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 
   .commitnote {
     display: flex;
@@ -1845,7 +1846,7 @@
     }
     .sheet .items button:disabled { color: var(--faint); }
     /* The diff from edge to edge: every pixel beside the code is a character fewer on each line. */
-    main { padding: 6px 0 60vh; gap: 6px; }
+    main { padding: 6px 0 calc(6px + var(--foot, 0px)); gap: 6px; }
     .shell, body.hide-files .shell, body.chat-open .shell, body.chat-open.hide-files .shell { grid-template-columns: minmax(0, 1fr); }
     body.hide-files .rail { display: none; }
     .file { border-left: 0; border-right: 0; border-radius: 0; }
