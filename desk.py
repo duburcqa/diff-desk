@@ -36,7 +36,7 @@ desk.py say 3 "..." --attach plot.png                say it with an image or a v
 """
 
 import argparse
-import http
+import http.client
 import json
 import os
 import pathlib
@@ -140,7 +140,8 @@ def ask(route, payload=None):
         if refusal.code == http.HTTPStatus.FORBIDDEN:
             sys.exit(json.loads(refusal.read() or b"{}").get("error", "the desk refused who this runs as"))
         return None
-    except (urllib.error.URLError, OSError):
+    # A desk going down as it answers, replaced or stopped, cuts its answer short: nothing is serving.
+    except (urllib.error.URLError, OSError, http.client.HTTPException):
         return None
 
 
