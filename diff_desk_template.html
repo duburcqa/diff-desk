@@ -1525,7 +1525,7 @@
   .chat .said .previews .carries { display: block; width: auto; max-width: 100%; height: auto; max-height: none; }
   /* On a video, whose own buttons stand at its top left on a phone, the label takes the other corner. */
   .chat .previews .preview:has(> video) > .linklabel { left: auto; right: 1px; border-radius: 0 5px 0 6px; }
-  .chat a.ondisk.short { font-family: inherit; font-size: inherit; }
+  .chat .ondisk.short { font-family: inherit; font-size: inherit; }
   .chat .said .pdf { width: 100%; height: 240px; border: 1px solid var(--rule); border-radius: 6px; background: var(--surface); }
   .chat .previews .viewbox .pdf { display: block; height: 100%; border: 0; border-radius: 0; }
   .chat .card { display: flex; gap: 10px; align-self: stretch; min-width: 0; box-sizing: border-box; padding: 7px 10px; background: var(--surface-sunk); border-left: 3px solid var(--rule-strong); border-radius: 0 6px 6px 0; }
@@ -1539,6 +1539,8 @@
   .chat .card .cardhead .linklabel { flex: none; }
   .chat .card .cardhead .title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .chat .card .readall { align-self: center; margin: 0 0 0 auto; padding: 2px 4px; }
+  /* A file named on another machine, a cluster's, which nothing here opens. */
+  .chat .ondisk.absent { color: var(--muted); text-decoration: none; cursor: default; }
   .chat .card .readall svg { width: 12px; height: 12px; transform: rotate(-90deg); transition: transform 0.1s; }
   .chat .card .readall[aria-expanded="true"] svg { transform: none; }
   /* Unfolded, a file takes the width of the message, and its first lines give way to it. */
@@ -1561,7 +1563,7 @@
   .chat .msg .who .num { margin-left: 6px; color: var(--faint); font-family: var(--mono); font-weight: 400; }
   /* Offered where the pointer is, and always on a touch screen, which has no pointer to show it by. */
   @media (pointer: coarse) { .chat .msg .who .acts { visibility: visible; } }
-  .chat a.ondisk { font-family: var(--mono); font-size: 0.92em; overflow-wrap: anywhere; }
+  .chat .ondisk { font-family: var(--mono); font-size: 0.92em; overflow-wrap: anywhere; }
   .chat .msg .acts .copy[data-copied="true"] { color: var(--add-ink); }
   .chat .msg .acts .copy[data-copied="false"] { color: var(--del-ink); }
   /* Keys a touch screen has none of. */
@@ -3564,7 +3566,16 @@
   const ON_DISK_PATH = /(?<![\w:/.~-])((?:~\/|\/)[\w.@+%~-]+(?:\/[\w.@+%~-]+)+\/?)/;
   const isOnThisMachine = ["127.0.0.1", "localhost", "[::1]"].includes(location.hostname);
 
+  // The files named in the chat the desk found nothing at: a path written on another machine, a cluster's, names nothing
+  // on this one. Shown under no message, and read in the words as a path alone.
+  const absentFiles = new Set();
+
   function diskLink(path) {
+    if (absentFiles.has(path)) {
+      const named = Object.assign(document.createElement("span"), { className: "ondisk absent", textContent: path });
+      named.dataset.tip = "Not on this machine";
+      return named;
+    }
     const anchor = Object.assign(document.createElement("a"), {
       className: "ondisk",
       href: `file?path=${encodeURIComponent(path)}`,
@@ -3574,8 +3585,11 @@
     });
     anchor.dataset.tip = isOnThisMachine ? "Open with this machine's application for it" : "Open on this device";
     anchor.addEventListener("click", async (event) => {
-      if (!isOnThisMachine) return;
       event.preventDefault();
+      if (!isOnThisMachine) {
+        showInViewer(anchor.href, path.replace(/\/$/, "").split("/").pop(), null);
+        return;
+      }
       const outcome = await post("open", { path });
       if (!outcome.ok) announce("open", path, outcome.error || "the desk refused it");
     });
@@ -3635,7 +3649,7 @@
   function previews(host, text, said, named, key) {
     const web = [...text.querySelectorAll("a[href^='http']")].map((anchor) => [anchor.href, anchor.getAttribute("href")]);
     const words = unbraced(said);
-    const disk = [...words.matchAll(ON_DISK)].map((found) => [found[1], found[1]]);
+    const disk = [...words.matchAll(ON_DISK)].map((found) => [found[1], found[1]]).filter(([path]) => !absentFiles.has(path));
     const alone = Object.entries(named).filter(([, path]) => IS_SHOWN.test(path)).map(([name, path]) => [path, name]);
     const at = (raw) => (words.includes(raw) ? words.indexOf(raw) : Infinity);
     const ordered = [...web, ...disk, ...alone].sort((one, other) => at(one[1]) - at(other[1]));
@@ -3657,6 +3671,12 @@
       const kind = (KINDS.find(([, pattern]) => pattern.test(link)) || ["page"])[0];
       if (kind === "image") {
         const opened = Object.assign(document.createElement("a"), { href: src, target: "_blank", rel: "noreferrer" });
+        // Opened whole in a tab on this machine, in the viewer from another device (see 'showInViewer').
+        opened.addEventListener("click", (event) => {
+          if (isOnThisMachine || isWeb) return;
+          event.preventDefault();
+          showInViewer(opened.href, link.split("/").pop(), null);
+        });
         opened.append(Object.assign(document.createElement("img"), { className: "carries", src, alt: link }));
         item.append(opened, label);
       } else if (kind === "video") {
@@ -3678,10 +3698,22 @@
         const card = item.appendChild(document.createElement("div"));
         card.className = "card";
         const isWeb = /^https?:/.test(link);
-        const asked = () => ask(`unfurl?url=${encodeURIComponent(link)}`).then((answer) => (answer.ok ? answer.json() : null)).catch(() => null);
+        // A file the desk finds nothing at is said to be absent: a path written on another machine, a cluster's, names
+        // nothing on this one.
+        const asked = () =>
+          ask(`unfurl?url=${encodeURIComponent(link)}`)
+            .then((answer) => (answer.ok ? answer.json() : !isWeb && answer.status === 404 ? { isAbsent: true } : null))
+            .catch(() => null);
         if (!isWeb) cards.delete(link);
         if (!cards.has(link)) cards.set(link, asked());
         cards.get(link).then((said) => {
+          if (said && said.isAbsent) {
+            // Shown no more, and its path in the words no link: the thread is drawn again without it (see 'absentFiles').
+            absentFiles.add(link);
+            chat.drawn = null;
+            drawChat();
+            return;
+          }
           const told = said || { url: link, site: isWeb ? new URL(link).hostname : "on disk", title: link };
           const words = card.appendChild(document.createElement("div"));
           words.className = "words";
@@ -3966,16 +3998,24 @@
     drawChat();
     const isPage = !key || /\.(?:html?|svg)$/i.test(source);
     const src = key ? `report/${key}/${encodeURIComponent(source.split("/").pop())}` : source;
+    showInViewer(src, reportName(message.report), isPage ? `allow-scripts allow-popups allow-forms${key ? "" : " allow-same-origin"}` : null);
+  }
+
+  // Shows a report or a file in place of the chat, closed by its own button or a phone's back. A file opened from
+  // another device is shown here rather than in a tab of its own: a phone's app has no way back from one, and the tab a
+  // phone opens may not carry the desk's cookie, which the desk hands files by.
+  function showInViewer(src, title, sandbox) {
     // A fresh frame each time: changing the address of one already on the page adds a step to the page's history,
     // which the back of a phone would then spend on the frame rather than on the report.
     const frame = els.chatviewframe.cloneNode(false);
-    if (isPage) frame.setAttribute("sandbox", `allow-scripts allow-popups allow-forms${key ? "" : " allow-same-origin"}`);
+    if (sandbox) frame.setAttribute("sandbox", sandbox);
     else frame.removeAttribute("sandbox");
     frame.src = src;
     els.chatviewframe.replaceWith(frame);
     els.chatviewframe = frame;
     els.chatviewout.href = src;
-    els.chatviewtitle.textContent = reportName(message.report);
+    els.chatviewtitle.textContent = title;
+    if (!document.body.classList.contains("chat-open")) showChat(true);
     els.chatviewer.hidden = false;
     // A phone's back closes it, as it closes a screen.
     if (isPhone()) history.pushState({ ...(history.state || {}), report: true }, "");

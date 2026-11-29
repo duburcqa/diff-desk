@@ -6256,6 +6256,42 @@ def test_a_file_named_alone_is_found_in_the_folders_its_message_names(page, desk
     assert both.locator("code a.ondisk").all_inner_texts() == [f"{videos}/", "resting.mp4", "rerun.py"]
     assert both.locator("code a.ondisk").last.get_attribute("data-tip") == str(videos / "rerun.py")
     assert both.locator(".previewtab").all_inner_texts() == ["link#1 resting.mp4", "link#2 rerun.py"]
+    # A file named on another machine, a cluster's, is shown under no message, and its path in the words is no link,
+    # saying why when pointed at.
+    away = desk.post("/chat", {"thread": opened["thread"], "text": "See /mnt/cluster/run/probe.py"}, agent=AGENT)
+    absent = page.locator(f".chat .msg[data-id='{away['id']}']")
+    absent.locator(".said .ondisk.absent").wait_for()
+    assert absent.locator(".said .ondisk.absent").inner_text() == "/mnt/cluster/run/probe.py"
+    assert absent.locator(".said .ondisk.absent").get_attribute("data-tip") == "Not on this machine"
+    assert absent.locator(".previews, a.ondisk").count() == 0
+
+
+def test_a_file_opened_from_another_device_is_shown_in_the_desk(browser, desk, tmp_path):
+    script = tmp_path / "probe.py"
+    script.write_text("print('pass 6')\n")
+    opened = desk.post("/chat", {"title": "From afar", "text": f"The probe: {script}"}, agent=AGENT)
+    # Another device reaches the desk under a name of its own, as a phone does through the tailnet.
+    context = browser.new_context(viewport={"width": 1500, "height": 900})
+    far = context.new_page()
+
+    def forwarded(route):
+        route.fulfill(response=route.fetch(url=route.request.url.replace("http://desk.example", desk.url)))
+
+    far.route("http://desk.example/**", forwarded)
+    try:
+        far.goto("http://desk.example/", wait_until="load")
+        far.wait_for_selector("section.file")
+        far.evaluate("(id) => reachMessage(id)", opened["id"])
+        # Opened in the desk, in place of the chat with the way back to it, where a tab of its own left a phone's app
+        # with no way back.
+        far.locator(f".chat .msg[data-id='{opened['id']}'] .card .title").click()
+        far.locator("#chatviewer").wait_for()
+        assert far.locator("#chatviewtitle").inner_text() == "probe.py"
+        assert far.frame_locator("#chatviewframe").locator("body").inner_text().strip() == "print('pass 6')"
+        far.locator("#chatviewclose").click()
+        far.locator("#chatviewer").wait_for(state="hidden")
+    finally:
+        context.close()
 
 
 def test_a_file_named_in_the_chat_is_read_whole_from_its_card(page, desk, tmp_path):

@@ -2299,7 +2299,8 @@ def test_a_link_of_the_chat_is_shown_by_what_it_says_of_itself(desk, site, resol
     for refused, as_reader, code in ((plot, False, 403), (missing, True, 404), (pathlib.Path("plot.png"), True, 404)):
         with pytest.raises(urllib.error.HTTPError) as answer:
             ask(f"/file?path={urllib.parse.quote(str(refused))}", as_reader)
-        assert answer.value.code == code
+        # Said in words, which is what a phone opening it shows rather than a blank page.
+        assert (answer.value.code, bool(answer.value.read().strip())) == (code, True)
     with pytest.raises(urllib.error.HTTPError) as answer:
         ask(f"/unfurl?url={urllib.parse.quote(page)}", as_reader=False)
     assert answer.value.code == 403

@@ -2087,11 +2087,12 @@ class Handler(BaseHTTPRequestHandler):
         this desk's own page is handed a file this way.
         """
         given = pathlib.Path(os.path.expanduser(query.get("path", [""])[0]))
+        # Said in words, for a page opened on a phone shows what it is answered and would otherwise stand blank.
         if self._author()[0] != READER:
-            self._send(403)
+            self._send(403, b"Files are opened from the desk's own page.\n")
             return
         if not given.is_absolute() or not given.is_file():
-            self._send(404)
+            self._send(404, f"Nothing at {given} on the machine the desk runs on.\n".encode())
             return
         # Code, logs, data and words are shown as the plain text they are: saved instead, a phone opens a blank page for
         # them. A page of HTML stays saved, since shown here it would run on the desk's own address.
