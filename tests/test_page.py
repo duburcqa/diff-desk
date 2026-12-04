@@ -1425,7 +1425,7 @@ def test_the_settings_are_grouped_and_each_says_what_it_does_when_pointed_at(pag
     )
     assert held == [
         [],
-        ["ctx", "semantic", "hidedeleted", "hidedone"],
+        ["ctx", "semantic", "hidedeleted", "wrap", "hidedone"],
         ["hideclosed", "onlyunread", "authorsrow"],
         ["reactnow"],
     ]
@@ -3564,6 +3564,48 @@ def test_the_top_bar_keeps_every_control_in_the_window(page, width):
     if width <= 760:
         assert bar["height"] > bar["tallest"] + 22
     page.set_viewport_size({"width": 1500, "height": 900})
+
+
+def test_long_lines_wrap_under_their_indentation_once_asked(page):
+    # An indented line far wider than its file, which scrolls sideways for it, and a line some way under it.
+    page.evaluate("""() => {
+      const code = [...document.querySelectorAll('td.code')].find((cell) => cell.style.getPropertyValue('--lead'));
+      code.textContent += ' + another_term'.repeat(30);
+      code.dataset.long = '';
+      const rows = [...document.querySelectorAll('tr[data-line]')];
+      rows[rows.indexOf(code.closest('tr')) + 4].dataset.anchor = '';
+    }""")
+    overflow = """() => Math.max(
+      ...[...document.querySelectorAll('section.file .body')].map((body) => body.scrollWidth - body.clientWidth),
+      document.documentElement.scrollWidth - document.documentElement.clientWidth,
+    )"""
+    assert page.evaluate(overflow) > 0
+    # The line at the top of the screen stays there as a line above it grows taller.
+    anchor = page.locator("tr[data-anchor]")
+    anchor.evaluate("""(row) => {
+      const bar = document.querySelector('header').getBoundingClientRect().bottom;
+      window.scrollTo(0, row.getBoundingClientRect().top + window.scrollY - bar);
+    }""")
+    held = anchor.bounding_box()["y"]
+    flip(page, "wrap")
+    page.wait_for_selector("body.wrap")
+    assert page.evaluate(overflow) <= 0
+    assert abs(anchor.bounding_box()["y"] - held) <= 1
+    # It wraps onto lines that hang two columns under its indentation, its first line starting where it always did.
+    long = page.locator("td.code[data-long]")
+    assert long.bounding_box()["height"] > 3 * page.locator("td.code").first.bounding_box()["height"]
+    lead, padding, indent = long.evaluate("""(code) => {
+      const style = getComputedStyle(code);
+      const lead = Number(code.style.getPropertyValue('--lead'));
+      return [lead, parseFloat(style.paddingLeft), parseFloat(style.textIndent)];
+    }""")
+    assert padding + indent == pytest.approx(4, abs=0.5)
+    assert -indent > lead * 5
+    # The choice outlives a reload.
+    page.reload(wait_until="load")
+    page.wait_for_function("() => document.querySelectorAll('tr[data-line]').length > 0")
+    assert page.locator("#wrap").get_attribute("aria-pressed") == "true"
+    assert page.evaluate("() => document.body.classList.contains('wrap')")
 
 
 def test_the_page_reads_on_a_phone(phone):
