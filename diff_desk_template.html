@@ -663,6 +663,16 @@
     cursor: pointer;
   }
   td.mark { width: 1px; padding: 0 4px 0 6px; color: var(--faint); user-select: none; }
+  /* Wrap long lines: a wrapped line hangs under its own indentation, two columns further in, so the shape of the code
+     still reads (see '--lead' in the row builder). */
+  body.wrap td.code {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    padding-left: calc((var(--lead, 0) + 2) * 1ch + 4px);
+    text-indent: calc((var(--lead, 0) + 2) * -1ch);
+  }
+  /* The hunk head as well, whose line of context would otherwise hold the whole table wider than the window. */
+  body.wrap tr.h td { white-space: normal; overflow-wrap: anywhere; }
   td.gut { width: 21px; min-width: 21px; padding: 0 3px; user-select: none; }
   :is(td.code, .whole) .hljs-comment, :is(td.code, .whole) .hljs-quote { color: var(--faint); font-style: italic; }
   :is(td.code, .whole) .hljs-string, :is(td.code, .whole) .hljs-regexp, :is(td.code, .whole) .hljs-char.escape_, :is(td.code, .whole) .hljs-subst { color: var(--str); }
@@ -1727,8 +1737,7 @@
   /* A phone, a touch screen narrow one way or the other (held upright or turned on its side): the bar scrolls away
      with the page, since held it would take a third of the screen, and the file heads stick to the top of the screen
      instead (see measureHead). A file's path takes a line of its own above its buttons, and a line of code wraps rather
-     than having a finger scroll each file sideways. A narrow window with a mouse keeps the lines as they are written,
-     each file scrolled across under the pointer. Keep in step with isPhone. */
+     than having a finger scroll each file sideways (Wrap long lines, on by default here). Keep in step with isPhone. */
   @media (pointer: coarse) and (max-width: 600px), (pointer: coarse) and (max-height: 600px) {
     /* A tap is answered at once rather than held back to see whether a second one makes it a double tap, which would
        zoom: a reader taps through lines and buttons far more often than they zoom, which a pinch still does. */
@@ -1879,16 +1888,6 @@
         color-mix(in srgb, var(--accent) 28%, transparent)
       );
     }
-    /* A wrapped line hangs under its own indentation, two columns further in, so the shape of the code still reads
-       (see '--lead' in the row builder). */
-    td.code {
-      white-space: pre-wrap;
-      overflow-wrap: anywhere;
-      padding-left: calc((var(--lead, 0) + 2) * 1ch + 4px);
-      text-indent: calc((var(--lead, 0) + 2) * -1ch);
-    }
-    /* The hunk head as well, whose line of context would otherwise hold the whole table wider than the screen. */
-    tr.h td { white-space: normal; overflow-wrap: anywhere; }
     /* The line the hunk opens in takes a line of its own over the buttons, read whole rather than wrapped beside them,
        and read before the buttons that open the lines around it. */
     tr.h td .hunkhead { flex-wrap: wrap; row-gap: 4px; }
@@ -2182,6 +2181,7 @@
       <button class="setting" id="ctx" aria-pressed="false"><span class="what">Changes only<small>Show only the added and removed lines</small></span><i class="switch" aria-hidden="true"></i></button>
       <button class="setting" id="semantic" aria-pressed="false"><span class="what">Semantic view<small>Python files side by side, lined up by statement, moved code shown beside its old version</small></span><i class="switch" aria-hidden="true"></i></button>
       <button class="setting sub" id="hidedeleted" aria-pressed="false" disabled><span class="what">Fold deleted code<small>Every block of deleted code behind a bar, to read what the branch keeps</small></span><i class="switch" aria-hidden="true"></i></button>
+      <button class="setting" id="wrap" aria-pressed="false"><span class="what">Wrap long lines<small>A line wider than the file wraps under its own indentation, rather than the file scrolling sideways</small></span><i class="switch" aria-hidden="true"></i></button>
       <button class="setting" id="hidedone" aria-pressed="false"><span class="what">Hide reviewed files<small>The files marked reviewed leave the page</small></span><i class="switch" aria-hidden="true"></i></button>
     </section>
     <section class="group"><h3>Comments</h3>
@@ -2409,7 +2409,7 @@
   let heard = {};
 
   const els = {};
-  for (const id of ["tabs", "scope", "q", "ctx", "settingsopen", "settings", "settingtip", "semantic", "hidedeleted", "hidedone", "hidefiles", "hideclosed", "filelist", "main", "tplus", "tminus", "pfill", "ptext", "pback", "pnext", "cback", "cnext", "authors", "authorsrow", "sentfilter", "onlyunread", "reactnow", "tray", "unsent", "unsentcount", "unsentlist", "traycount", "traylist", "traynote", "traysend", "traydrop", "tograb", "togh", "ghlabel", "trayresult", "logopen", "goback", "foldreviewed", "log", "logcount", "logrows", "logsort", "logretry", "logbind", "logsend", "logsync", "logclose", "logresult", "showfiles", "source", "sourceopen", "srcdir", "srcbase", "srcfilter", "srcrefs", "srcpulls", "srcscan", "srcstatus", "moved", "loading", "goto", "veil", "palette", "pq", "picks", "find", "fgrip", "fq", "fcount", "fprev", "fnext", "fclose", "fcase", "fword", "fregex", "fthreads", "toast", "toastwhere", "toastsaid", "toastmark", "logdot", "chatopen", "chatdot", "chat", "chatgrip", "chatback", "chattitle", "chatcopy", "chatnew", "chatclose", "chatwho", "chatrows", "chatsay", "chatname", "chattext", "chatsend", "chatresult", "filesgrip", "railfold", "logmove", "logsize", "fchat", "chatbuttons", "dock", "dockfiles", "dockprev", "dockdone", "docknext", "docklog", "dockchat", "docklogdot", "dockchatdot", "selbar", "selwhat", "selcomment", "selclear", "turn", "dockmore", "sheet", "sheettitle", "sheetitems", "dockdiff", "filetabs", "chattabs", "logflip", "logmore", "docksettings", "tabbar", "trayhead", "chatanswering", "chatanswerwhat", "chatanswerdrop", "chatpins", "chatreports", "chatviewer", "chatviewtitle", "chatviewout", "chatviewclose", "chatviewframe", "deskslist", "chatfoot", "chatviewtext"]) {
+  for (const id of ["tabs", "scope", "q", "ctx", "settingsopen", "settings", "settingtip", "semantic", "hidedeleted", "wrap", "hidedone", "hidefiles", "hideclosed", "filelist", "main", "tplus", "tminus", "pfill", "ptext", "pback", "pnext", "cback", "cnext", "authors", "authorsrow", "sentfilter", "onlyunread", "reactnow", "tray", "unsent", "unsentcount", "unsentlist", "traycount", "traylist", "traynote", "traysend", "traydrop", "tograb", "togh", "ghlabel", "trayresult", "logopen", "goback", "foldreviewed", "log", "logcount", "logrows", "logsort", "logretry", "logbind", "logsend", "logsync", "logclose", "logresult", "showfiles", "source", "sourceopen", "srcdir", "srcbase", "srcfilter", "srcrefs", "srcpulls", "srcscan", "srcstatus", "moved", "loading", "goto", "veil", "palette", "pq", "picks", "find", "fgrip", "fq", "fcount", "fprev", "fnext", "fclose", "fcase", "fword", "fregex", "fthreads", "toast", "toastwhere", "toastsaid", "toastmark", "logdot", "chatopen", "chatdot", "chat", "chatgrip", "chatback", "chattitle", "chatcopy", "chatnew", "chatclose", "chatwho", "chatrows", "chatsay", "chatname", "chattext", "chatsend", "chatresult", "filesgrip", "railfold", "logmove", "logsize", "fchat", "chatbuttons", "dock", "dockfiles", "dockprev", "dockdone", "docknext", "docklog", "dockchat", "docklogdot", "dockchatdot", "selbar", "selwhat", "selcomment", "selclear", "turn", "dockmore", "sheet", "sheettitle", "sheetitems", "dockdiff", "filetabs", "chattabs", "logflip", "logmore", "docksettings", "tabbar", "trayhead", "chatanswering", "chatanswerwhat", "chatanswerdrop", "chatpins", "chatreports", "chatviewer", "chatviewtitle", "chatviewout", "chatviewclose", "chatviewframe", "deskslist", "chatfoot", "chatviewtext"]) {
     els[id] = document.getElementById(id);
   }
 
@@ -2494,6 +2494,7 @@
       hideClosed: els.hideclosed.getAttribute("aria-pressed") === "true",
       semantic: els.semantic.getAttribute("aria-pressed") === "true",
       hideDeleted: els.hidedeleted.getAttribute("aria-pressed") === "true",
+      wrap: els.wrap.getAttribute("aria-pressed") === "true",
       mutedAuthors: [...mutedAuthors],
       sentFilter,
       onlyUnread: els.onlyunread.getAttribute("aria-pressed") === "true",
@@ -2539,6 +2540,10 @@
     sayLogOrder();
     els.hidedone.setAttribute("aria-pressed", String(Boolean(choices.hideDone)));
     document.body.classList.toggle("hide-done", Boolean(choices.hideDone));
+    // A phone wraps unless told otherwise, since a finger scrolling each file sideways loses its place.
+    const wrap = choices.wrap === undefined ? isPhone() : Boolean(choices.wrap);
+    els.wrap.setAttribute("aria-pressed", String(wrap));
+    document.body.classList.toggle("wrap", wrap);
     els.reactnow.setAttribute("aria-pressed", String(choices.reactNow !== false));
     // A phone opens on the diff, the file list being a screen of its own it is taken to when asked.
     const hideFiles = isPhone() || Boolean(choices.hideFiles);
@@ -8608,7 +8613,7 @@
         mark.textContent = kind === "a" ? "+" : kind === "d" ? "−" : " ";
         const code = document.createElement("td");
         code.className = "code";
-        // How far the line is indented, in columns, which a wrapped line hangs under (see 'td.code' on a phone).
+        // How far the line is indented, in columns, which a wrapped line hangs under (see 'body.wrap td.code').
         const lead = /^[ \t]*/.exec(text)[0];
         if (lead) code.style.setProperty("--lead", String(lead.length + 7 * (lead.split("\t").length - 1)));
         const coloured = painted.get(order);
@@ -9306,6 +9311,17 @@
       if (on) for (const row of document.querySelectorAll("tr[data-shown]")) delete row.dataset.shown;
       keepChoices();
     });
+  });
+  els.wrap.addEventListener("click", () => {
+    const on = els.wrap.getAttribute("aria-pressed") !== "true";
+    // Every line above the reader changes height, so the place held is the line at the top of the screen.
+    const covered = underBar();
+    const line = [...els.main.querySelectorAll("tr[data-line]")].find((row) => row.getBoundingClientRect().bottom > covered);
+    const before = line && line.getBoundingClientRect().top;
+    els.wrap.setAttribute("aria-pressed", String(on));
+    document.body.classList.toggle("wrap", on);
+    keepChoices();
+    if (line) window.scrollTo(0, Math.round(window.scrollY + line.getBoundingClientRect().top - before));
   });
   els.hidedone.addEventListener("click", () => {
     const on = els.hidedone.getAttribute("aria-pressed") !== "true";
