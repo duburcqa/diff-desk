@@ -8,6 +8,7 @@ desk.py serve --dir <repo> --base <ref> [refs ...]   collect the diffs and serve
 desk.py serve --stack <tip> [--local]                serve a stack, each branch against the one below it
 desk.py serve ... --take                             serve it even where a desk holds another review
 desk.py --as astra watch [--since N] [--once]        print whatever anyone else says, as they say it
+desk.py --as astra watch --chat                      the same, for the chat alone
 desk.py comments [--all]                             what has been submitted, unresolved unless --all
 desk.py remark '#3243' path.py:12-14 "..."           open a thread on lines of a review, as the agent's [--old]
 desk.py reply 3 "why it happens ..."                 answer a comment without closing it
@@ -32,6 +33,11 @@ desk.py say 3 "Benchmark" --report out/report.html   pin a report under the thre
 desk.py say --pin 12  /  say --unpin 12              pin message #12 over its thread, or take the pin off
 desk.py say --react 12 EYES  /  --unreact 12 EYES   react to message #12 (THUMBS_UP, HEART, EYES, ...), or take it back
 desk.py say --new "title" "..."                      open a thread of the chat
+desk.py say --new "title" --review '#3243' "..."     open one under a review, which goes wherever the review goes
+desk.py host --dir <repo>                            serve as a host other desks attach reviews to (blocks)
+desk.py attach <host url> <key> [refs ...]           hold the reviews served here with a host, both ways
+desk.py peers                                        the reviews held with a host, and where each stands
+desk.py detach <review>                              stop holding a review with its host
 desk.py say 3 "..." --attach plot.png                say it with an image or a video; name any other file by its path
 """
 
@@ -46,6 +52,7 @@ import shlex
 import subprocess
 import sys
 import textwrap
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -462,13 +469,15 @@ def watch(args):
     """
     if ask("/data") is None:
         sys.exit("nothing is serving; start with 'desk.py serve' first")
-    sent = ask("/comments") or []
+    # A watch on the chat alone has no thread of the diff to start before.
+    sent = [] if args.chat else ask("/comments") or []
     # One desk holds every review it was given, so an agent works one of them: what the others say is another agent's
     # to answer, and waking on it would carry that agent's news past it unheard.
     branches = tuple(args.branch or ())
     if branches:
         sent = [row for row in sent if row.get("branch") in branches]
     named = "".join(f"&branch={urllib.parse.quote(branch)}" for branch in branches)
+    named += "&chat=1" if args.chat else ""
     stopped = ask(f"/heard?{named[1:]}")
     # Anything still open is unaddressed, whenever it arrived, so a first watch starts before it rather than after: a
     # cursor set to the end swallows whatever was written while the last batch was being worked on.
@@ -481,6 +490,7 @@ def watch(args):
     # cost every agent an arming cycle after each restart, and an agent that does not spend it hears nothing.
     running = serving()
     reviews = ", ".join(branches) if branches else "every review"
+    reviews = f"the chat of {reviews}" if args.chat else reviews
     if (stopped or {}).get("restarted"):
         print("the desk has been restarted since the last watch; this one follows the desk now serving", flush=True)
     print(f"watching {reviews} as {AGENT} for anything said past event {since}", flush=True)
@@ -605,6 +615,10 @@ def say(args):
     if not words:
         sys.exit("say what: the thread's number then the message, or the message alone with --new")
     order = {"title": args.new} if args.new is not None else {}
+    if args.review is not None:
+        if args.new is None:
+            sys.exit("a thread is opened under a review: --review goes with --new")
+        order["review"] = review_named(args.review)
     if args.new is None:
         if not words[0].isdigit() or not words[1:]:
             sys.exit("name the thread to say it in, then the message, or open a thread with --new <title>")
@@ -617,29 +631,128 @@ def say(args):
     order["text"] = written(words)
     # Each file is kept on the desk first, as a box of the page keeps what is dropped into it, and the message then
     # carries what the desk calls it.
-    order["images"] = []
-    for path in args.attach or ():
-        given = pathlib.Path(path)
-        request = urllib.request.Request(
-            f"{URL}/media?name={urllib.parse.quote(given.name)}",
-            data=given.read_bytes(),
-            headers={"Content-Type": "application/octet-stream"},
-            method="POST",
-        )
-        try:
-            with urllib.request.urlopen(request, timeout=90) as answer:
-                held = json.loads(answer.read())
-        except (urllib.error.URLError, OSError):
-            sys.exit("nothing is serving")
-        if not held.get("ok"):
-            sys.exit(held.get("error", f"{given.name} was not kept"))
-        order["images"].append(held["image"])
+    order["images"] = [kept_on_desk(pathlib.Path(path)) for path in args.attach or ()]
     outcome = ask("/chat", order)
     if outcome is None:
         sys.exit("nothing is serving")
     if not outcome.get("ok"):
         sys.exit(outcome.get("error", "the message was refused"))
     print(f"said [{outcome['id']}] in chat thread [{outcome['thread']}]")
+
+
+def kept_on_desk(given):
+    """Keep one file on the desk, as a box of the page keeps what is dropped into it, and answer with what the desk
+    calls it."""
+    request = urllib.request.Request(
+        f"{URL}/media?name={urllib.parse.quote(given.name)}",
+        data=given.read_bytes(),
+        headers={"Content-Type": "application/octet-stream"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=90) as answer:
+            held = json.loads(answer.read())
+    except (urllib.error.URLError, OSError):
+        sys.exit("nothing is serving")
+    if not held.get("ok"):
+        sys.exit(held.get("error", f"{given.name} was not kept"))
+    return held["image"]
+
+
+def review_named(wanted):
+    """The name the desk files a review under, from a ref or a pull request as it is asked for, or as given where the
+    desk serves no such review."""
+    data = ask("/data") or {"branches": []}
+    named = (wanted, wanted.removeprefix("#"))
+    for entry in data["branches"]:
+        number = (entry.get("pr") or {}).get("number")
+        if entry["ref"] in named or str(number) in named:
+            return f"#{number}" if number else entry["ref"]
+    return wanted
+
+
+def host(args):
+    """Serve this repository as a host: a desk that other desks attach reviews to, and that holds them while they are
+    away (see `peer`).
+
+    It serves the reviews attached to it and nothing else, its own branches left out, and keeps serving across a
+    restart. Put on the tailnet unless asked not to, so a laptop and a phone reach it, and it prints the command that
+    attaches a review to it.
+    """
+    refresh()
+    held = serve_diff.read_json(serve_diff.ATTACHED)
+    refs = [record["wanted"] for record in held.values()]
+    for record in held.values():
+        if record.get("pull") and record["ref"].startswith("refs/diffdesk/peer/"):
+            gen_diff_data.STACKED[record["ref"]] = record["pull"]
+    if ask("/data") is not None:
+        sys.exit("a desk already answers on this port: stop it first, or give the host a port of its own")
+    # Drawn before the host answers, so whoever reads it once the host is up never finds it missing.
+    serve_diff.peer_key()
+    payload = (
+        gen_diff_data.collect(args.dir, args.base, refs) if refs else gen_diff_data.nothing_served(args.dir, args.base)
+    )
+    home = gen_diff_data.home()
+    gen_diff_data.write_whole(home / "diff_data.json", json.dumps(payload, separators=(",", ":")))
+    template = (HERE / "diff_desk_template.html").read_text()
+    gen_diff_data.write_whole(home / "diff_desk.html", gen_diff_data.render_page(template, payload))
+    threading.Thread(target=hosting, args=(args,), daemon=True).start()
+    serve_diff.main(serve_diff.Source(args.dir, args.base, refs), started_by=args.owner or "host", is_host=True)
+
+
+def hosting(args):
+    """Once the host answers: put it on the tailnet, and say how a review is attached to it."""
+    while ask("/data") is None:
+        time.sleep(0.2)
+    url = f"http://127.0.0.1:{serve_diff.PORT}"
+    if not args.no_tailnet:
+        path = on_tailnet()
+        tailnet(argparse.Namespace(off=False))
+        status = tailscale("status", "--json")
+        if path.exists() and status is not None and status.returncode == 0:
+            name = json.loads(status.stdout)["Self"]["DNSName"].rstrip(".")
+            url = f"https://{name}{path.read_text().strip()}"
+    print(
+        f"attach a review from another desk with: desk.py attach {url} {serve_diff.peer_key()} [refs ...]", flush=True
+    )
+
+
+def attach(args):
+    """Hold the reviews this desk serves with a host, both ways, from now on (see `peer`)."""
+    outcome = ask("/peers/attach", {"url": args.url, "token": args.token, "refs": args.refs})
+    if outcome is None:
+        sys.exit("nothing is serving; start with 'desk.py serve' first")
+    if not outcome.get("ok"):
+        sys.exit(outcome.get("error", "the host refused it"))
+    for held in outcome["attached"]:
+        print(f"{held['review']} is held with {args.url}, which reads it as {held['remote']}")
+
+
+def peers(args):
+    """The reviews this desk holds with a host, and where each stands with it."""
+    held = (ask("/peers") or {}).get("peers")
+    if held is None:
+        sys.exit("nothing is serving")
+    if not held:
+        print("no review is held with a host")
+    for key, standing in held.items():
+        if standing.get("ok"):
+            said = f"in step since {standing['at']}"
+        elif "ok" in standing:
+            said = f"out of reach: {standing.get('error')}"
+        else:
+            said = "not reached yet"
+        print(f"{key} with {standing['url']} as {standing.get('remote')}: {said}")
+
+
+def detach(args):
+    """Stop holding a review with its host: both keep what they hold of it, and neither hears of the other again."""
+    outcome = ask("/peers/detach", {"review": review_named(args.review)})
+    if outcome is None:
+        sys.exit("nothing is serving")
+    if not outcome.get("ok"):
+        sys.exit(outcome.get("error"))
+    print(f"{args.review} is no longer held with its host")
 
 
 def comments(args):
@@ -872,6 +985,7 @@ job.add_argument(
     help="only wake on what is said about this review, and leave the rest to whoever is watching it; repeatable",
 )
 job.add_argument("--once", action="store_true", help="stop after the first thing said, rather than keeping watch")
+job.add_argument("--chat", action="store_true", help="hear the chat alone, and nothing said on the threads of the diff")
 job.add_argument("--timeout", type=float, default=0.0, help="give up after this many seconds; 0 waits forever")
 job.set_defaults(run=watch)
 
@@ -939,6 +1053,11 @@ job.add_argument(
     " reads it from standard input",
 )
 job.add_argument("--new", metavar="TITLE", help="open a new thread under this title")
+job.add_argument(
+    "--review",
+    metavar="REF",
+    help="open the new thread under this review, so it goes to the host the review is held with; local otherwise",
+)
 job.add_argument("--on", type=int, metavar="N", help="answer message #N of the thread, read under it")
 job.add_argument("--edit", type=int, metavar="N", help="reword message #N, said by you, with the words given")
 job.add_argument("--drop", type=int, metavar="N", help="delete message #N, said by you")
@@ -972,6 +1091,33 @@ job = jobs.add_parser(
     "and goes once no desk has been running for a while.",
 )
 job.set_defaults(run=home)
+
+job = jobs.add_parser(
+    "host",
+    help="serve as a host that other desks attach reviews to, and that holds them while they are away",
+    description="Serves the reviews attached to it and nothing else. Put on the tailnet unless --no-tailnet, and "
+    "prints the command that attaches a review to it.",
+)
+job.add_argument("--dir", default=".", help="the repository the attached reviews are read in")
+job.add_argument("--base", default="upstream/main")
+job.add_argument("--no-tailnet", action="store_true", help="answer on 127.0.0.1 alone")
+job.add_argument("--owner", default="", help="a label for whoever is starting this host, as 'serve --owner' takes")
+job.set_defaults(run=host)
+
+job = jobs.add_parser("attach", help="hold the reviews served here with a host, both ways")
+job.add_argument("url", help="where the host answers, as 'desk.py host' prints it")
+job.add_argument("token", help="the host's key, as 'desk.py host' prints it")
+job.add_argument(
+    "refs", nargs="*", help="the reviews to hold there, as refs or pull requests; every one served if none"
+)
+job.set_defaults(run=attach)
+
+job = jobs.add_parser("peers", help="the reviews held with a host, and where each stands")
+job.set_defaults(run=peers)
+
+job = jobs.add_parser("detach", help="stop holding a review with its host")
+job.add_argument("review", help="the review, as its ref or its pull request (#3243)")
+job.set_defaults(run=detach)
 
 job = jobs.add_parser("refs", help="the branches ahead of a base, and the open pull requests")
 job.add_argument("--dir", default=".")

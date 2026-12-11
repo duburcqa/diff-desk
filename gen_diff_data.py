@@ -311,7 +311,7 @@ def desk_version():
     here = pathlib.Path(__file__).parent
     said = hashlib.sha1()
     pages = ("diff_desk_template.html", "home_template.html")
-    for name in (*pages, "gen_diff_data.py", "serve_diff.py", "desk.py", "semantic.py"):
+    for name in (*pages, "gen_diff_data.py", "serve_diff.py", "desk.py", "semantic.py", "peer.py"):
         held = here / name
         said.update(held.read_bytes() if held.exists() else b"")
     return said.hexdigest()[:12]
@@ -769,6 +769,22 @@ def collect(root, base, refs):
         )
     for key in [key for key in COMMITS if key[0] == root and key not in read]:
         del COMMITS[key]
+    decorate(data)
+    return data
+
+
+def nothing_served(root, base):
+    """The payload of a host no review has been attached to yet: the repository, and no branch."""
+    root = str(pathlib.Path(root).expanduser())
+    data = {
+        "root": root,
+        "name": pathlib.Path(run(root, "rev-parse", "--show-toplevel").strip() or root).name,
+        "baseRef": base,
+        "base": run(root, "rev-parse", "--short", base).strip(),
+        "branches": [],
+        "stamp": stamp(root, base, []),
+        "desk": RUNNING,
+    }
     decorate(data)
     return data
 

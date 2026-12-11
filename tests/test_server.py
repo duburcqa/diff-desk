@@ -1530,7 +1530,7 @@ def test_serving_over_a_desk_started_from_other_code_replaces_it(repo, tmp_path)
     # one puts that desk down and takes over rather than telling it what to show.
     other = tmp_path / "other"
     other.mkdir()
-    for name in ("desk.py", "gen_diff_data.py", "serve_diff.py", "semantic.py", "diff_desk_template.html"):
+    for name in ("desk.py", "gen_diff_data.py", "serve_diff.py", "semantic.py", "peer.py", "diff_desk_template.html"):
         shutil.copy(ROOT / name, other / name)
     shutil.copytree(ROOT / "vendor", other / "vendor")
     (other / "gen_diff_data.py").write_text(f"{(other / 'gen_diff_data.py').read_text()}\n# built otherwise\n")
@@ -2460,6 +2460,7 @@ def test_the_desk_updates_itself_over_https_when_ssh_cannot_be_reached(tmp_path)
         "gen_diff_data.py",
         "serve_diff.py",
         "semantic.py",
+        "peer.py",
         "diff_desk_template.html",
         ".gitignore",
     ):

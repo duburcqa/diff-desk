@@ -382,3 +382,120 @@ def site(tmp_path):
     threading.Thread(target=server.serve_forever, daemon=True).start()
     yield f"http://127.0.0.1:{server.server_address[1]}"
     server.shutdown()
+
+
+class Between(http.server.BaseHTTPRequestHandler):
+    """The network between a laptop and its host, which a test cuts to put them out of each other's reach."""
+
+    def forward(self):
+        if self.server.is_cut:
+            self.send_error(502)
+            return
+        length = int(self.headers.get("Content-Length") or 0)
+        request = urllib.request.Request(
+            f"{self.server.target}{self.path}",
+            data=self.rfile.read(length) if length else None,
+            headers={key: value for key, value in self.headers.items() if key in ("Authorization", "Content-Type")},
+            method=self.command,
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=600) as answer:
+                status, kind, body = answer.status, answer.headers.get("Content-Type", ""), answer.read()
+        except urllib.error.HTTPError as refusal:
+            status, kind, body = refusal.code, refusal.headers.get("Content-Type", ""), refusal.read()
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    do_GET = do_POST = forward
+
+    def log_message(self, *args):
+        pass
+
+
+def started(words, home, port, told):
+    """A desk started from the command line, answering once it says what it serves."""
+    return subprocess.Popen(
+        [sys.executable, str(ROOT / "desk.py"), *words],
+        cwd=ROOT,
+        env={
+            **os.environ,
+            "DIFF_DESK_HOME": str(home),
+            "DIFF_DESK_PORT": str(port),
+            "DIFF_DESK_PEER_EVERY": "0.3",
+            "DIFF_DESK_PEER_RESTING": "0.5",
+            "DIFF_DESK_GH": f"{sys.executable} {ROOT / 'tests' / 'fake_gh.py'}",
+            "FAKE_GH_SCRIPT": str(home / "fake_gh.json"),
+            "FAKE_GH_LOG": str(home / "fake_gh.log"),
+        },
+        stdout=told,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+
+
+class Pair:
+    """A laptop and its host, and the network between them."""
+
+    def __init__(self, laptop, host, between):
+        self.laptop, self.host, self.between = laptop, host, between
+
+    def rows(self, desk, review):
+        return [row for row in desk.get("/comments") if row.get("review") == review]
+
+    def held(self, desk, uid):
+        return next((row for row in desk.get("/comments") if row.get("uid") == uid), None)
+
+
+@pytest.fixture(scope="module")
+def pair(repo, tmp_path_factory):
+    desks, processes, logs = [], [], []
+    for side in ("laptop", "host"):
+        root = tmp_path_factory.mktemp(f"{side}-repo")
+        git(root, "clone", "--quiet", str(repo), ".")
+        git(root, "config", "user.email", "desk@example.com")
+        git(root, "config", "user.name", "Desk")
+        if side == "laptop":
+            git(root, "checkout", "--quiet", "feature")
+        home, port = tmp_path_factory.mktemp(f"{side}-home"), free_port()
+        (home / "fake_gh.json").write_text(json.dumps({"code": 1, "err": "gh: Not Found (HTTP 404)"}))
+        told = (home / "serve.log").open("w")
+        logs.append(told)
+        words = ["serve", "--dir", str(root), "--base", "main", "feature"]
+        if side == "host":
+            words = ["host", "--dir", str(root), "--base", "main", "--no-tailnet"]
+        processes.append(started(words, home, port, told))
+        desks.append(Desk(f"http://127.0.0.1:{port}", root, home))
+        until(lambda desk=desks[-1]: desk.get("/data") is not None if answers(desk) else False, seconds=60)
+    between = http.server.ThreadingHTTPServer(("127.0.0.1", free_port()), Between)
+    between.target, between.is_cut = desks[1].url, False
+    threading.Thread(target=between.serve_forever, daemon=True).start()
+    yield Pair(desks[0], desks[1], between)
+    between.shutdown()
+    for process in processes:
+        process.terminate()
+        process.wait(timeout=10)
+    for told in logs:
+        told.close()
+
+
+def answers(desk):
+    try:
+        desk.get("/state")
+    except (urllib.error.URLError, OSError):
+        return False
+    return True
+
+
+def attached(pair):
+    """The feature branch of the laptop attached to the host, once, and what each desk files it under."""
+    if not (pair.laptop.home / "peers.json").exists():
+        key = (pair.host.home / "peer.key").read_text().strip()
+        url = f"http://127.0.0.1:{pair.between.server_address[1]}"
+        done = pair.laptop.cli("attach", url, key, "feature")
+        out, _ = done.communicate(timeout=120)
+        assert done.returncode == 0, out
+    record = json.loads((pair.laptop.home / "peers.json").read_text())["feature"]
+    return record["key"], record["remote"]

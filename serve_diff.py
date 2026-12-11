@@ -140,6 +140,7 @@ from typing import NamedTuple
 from urllib.parse import parse_qs, quote, unquote, urljoin, urlparse
 
 import gen_diff_data
+import peer
 import semantic
 
 
@@ -163,6 +164,8 @@ class Serving:
     source = None
     started_by = None
     server = None
+    # Whether this desk is a host, serving the reviews other desks attach to it and nothing else (see `desk.py host`).
+    is_host = False
     # What GitHub adds to the served payload, stamped (see gen_diff_data.decorate), so a page can tell it has changed.
     decor = None
 
@@ -179,6 +182,20 @@ HEARD = HOME / "heard.json"
 CHAT = HOME / "chat.jsonl"
 PULLS = HOME / "pulls.json"
 MEDIA = HOME / "media"
+# The reviews this desk holds with a desk on another machine, a host, by the name it files each under, and the reviews
+# other desks hold with this one, by the name this desk files each under (see `peer`).
+PEERS = HOME / "peers.json"
+ATTACHED = HOME / "attached.json"
+# The key a desk attaching a review to this one proves it was given the right to, printed by `desk.py host`.
+PEER_KEY = HOME / "peer.key"
+# When each file of a review was ticked or unticked, so two desks agree on which came last.
+TICK_CLOCKS = HOME / "reviewed.clock.json"
+DESK_ID = peer.desk_id(HOME)
+CLOCK = peer.Clock(DESK_ID)
+# How often a review held with a host is brought up to date with it while nothing is written on either side, and how
+# long a host that did not answer is left alone before it is asked again, in seconds.
+PEER_EVERY = float(os.environ.get("DIFF_DESK_PEER_EVERY", "10"))
+PEER_RESTING = float(os.environ.get("DIFF_DESK_PEER_RESTING", "30"))
 PORT = int(os.environ.get("DIFF_DESK_PORT", "8787"))
 # Every desk running on this machine keeps a record here, wherever it keeps its own files, which is what the home page
 # lists (see `home_main`). `DIFF_DESK_DESKS` names another place, as a test does.
@@ -358,6 +375,31 @@ def read_notes():
             answer.setdefault("github", "posted" if already else "none")
             if answer["at"] == "on the PR":
                 answer["at"] = ""
+    return identified(rows)
+
+
+def identified(rows):
+    """Every remark and reply carrying its uid (see `peer`), the ones written before uids existed given one now.
+
+    Derived from what never changes about an item, so it reads the same until it is written down: a remark by its
+    number, a reply by its author, when it was said and its first wording, and anything brought back from the pull
+    request by the id GitHub gave it, which is the same on every desk that brought it back.
+    """
+    for row in rows:
+        if not row.get("uid"):
+            foreign = row.get("prNode") and not written_here(row.get("who"))
+            row["uid"] = f"gh.{row['prNode']}" if foreign else f"{DESK_ID}.s{row['seq']}"
+        counted = {}
+        for answer in row.get("replies") or ():
+            if answer.get("uid"):
+                continue
+            if answer.get("prNode") and not written_here(answer.get("who")):
+                answer["uid"] = f"gh.{answer['prNode']}"
+                continue
+            first = (answer.get("edits") or [answer])[0].get("text")
+            key = hashlib.sha1(json.dumps([answer.get("who"), answer.get("at"), first]).encode()).hexdigest()[:10]
+            counted[key] = counted.get(key, 0) + 1
+            answer["uid"] = f"{row['uid']}.{key}" + (f"-{counted[key]}" if counted[key] > 1 else "")
     return rows
 
 
@@ -1275,6 +1317,7 @@ def brought_in(thread, order, ref):
     else:
         start, line = thread["originalStartLine"] or thread["originalLine"], thread["originalLine"]
     return {
+        "uid": brought_uid(said[0]),
         "branch": ref,
         "review": f"#{order['pr']}",
         "prRepo": order["repo"],
@@ -1291,6 +1334,7 @@ def brought_in(thread, order, ref):
         "github": "posted",
         "replies": [
             {
+                "uid": brought_uid(answer),
                 "who": author_of(answer),
                 "text": answer["body"],
                 "at": said_at(answer),
@@ -1305,6 +1349,12 @@ def brought_in(thread, order, ref):
         "prThread": thread["id"],
         **known_by(said[0]),
     }
+
+
+def brought_uid(node):
+    """The uid of a comment brought back from the pull request: its GitHub id, which every desk bringing it back reads
+    the same, so two desks holding one review hold it once (see `peer.folded`)."""
+    return f"gh.{node['id']}" if node.get("id") else f"gh.c{node.get('databaseId')}"
 
 
 def take_in(rows, arriving, order, ref):
@@ -1357,6 +1407,7 @@ def incoming(row, said):
     known = {answer.get("prComment") for answer in row.get("replies", [])}
     return [
         {
+            "uid": brought_uid(answer),
             "who": author_of(answer),
             "text": answer["body"],
             "at": said_at(answer),
@@ -1397,10 +1448,21 @@ def latest_event(rows):
 
 
 def read_chat():
-    """Every message of the chat, oldest first."""
+    """Every message of the chat, oldest first, each carrying its uid (see `peer`)."""
     if not CHAT.exists():
         return []
-    return [json.loads(line) for line in CHAT.read_text().splitlines() if line.strip()]
+    messages = [json.loads(line) for line in CHAT.read_text().splitlines() if line.strip()]
+    for message in messages:
+        message.setdefault("uid", f"{DESK_ID}.m{message['id']}")
+    return messages
+
+
+def write_chat(messages, *, merging=False):
+    """Write the chat, every change to a message stamped on the clock unless it is what another desk wrote (see
+    `write_notes`)."""
+    if not merging:
+        peer.stamp_all(read_chat(), messages, CLOCK.now())
+    gen_diff_data.write_whole(CHAT, "".join(json.dumps(message) + "\n" for message in messages))
 
 
 # A path on disk in a message, as the page reads one (see ON_DISK_PATH there), and a file named alone in a code span.
@@ -1735,8 +1797,22 @@ def read_ticks():
     return json.loads(TICKS.read_text()) if TICKS.exists() else {}
 
 
-def write_ticks(marks):
+def write_ticks(marks, *, merging=False):
+    """Write which files have been read, each tick and untick stamped on the clock unless it is what another desk wrote
+    (see `write_notes`)."""
+    if not merging:
+        held, now = read_ticks(), CLOCK.now()
+        clocks = read_json(TICK_CLOCKS)
+        for key in set(held) | set(marks):
+            if held.get(key) != marks.get(key):
+                clocks[key] = now
+        gen_diff_data.write_whole(TICK_CLOCKS, json.dumps(clocks, indent=1, sort_keys=True))
     gen_diff_data.write_whole(TICKS, json.dumps(marks, indent=1, sort_keys=True))
+
+
+def read_json(path):
+    """A record kept as one JSON object, or an empty one where none has been written yet."""
+    return json.loads(path.read_text()) if path.exists() else {}
 
 
 def stands_on(said, index):
@@ -1771,16 +1847,25 @@ def remembered_pulls(branches):
         gen_diff_data.write_whole(PULLS, json.dumps(learnt, indent=1, sort_keys=True))
 
 
-def write_notes(rows):
+def write_notes(rows, *, merging=False):
+    """Write the log, every field changed since it was last written stamped on the clock.
+
+    The one place clocks are set (see `peer.stamp`), so no change made anywhere goes unstamped. What another desk
+    wrote is written as it arrived, with the stamps it was written at, which is what `merging` says.
+    """
+    identified(rows)
+    if not merging:
+        peer.stamp_all(read_notes(), rows, CLOCK.now())
     gen_diff_data.write_whole(NOTES, "".join(json.dumps(row) + "\n" for row in rows))
     told()
 
 
 def told():
-    """Wake every request waiting for news, so it looks again (see `_news`)."""
+    """Wake every request waiting for news, so it looks again (see `_news`), and the desk's sync with its hosts."""
     with NEWS:
         Watch.written += 1
         NEWS.notify_all()
+    PEERING.set()
 
 
 class Watch:
@@ -1802,6 +1887,12 @@ def watching():
         names = {who for who, held in WAITING.items() if held}
         names |= {who for who, ended in WAITED.items() if now - ended < WATCH_GAP}
     return sorted(who.removeprefix("agent:") for who in names)
+
+
+def heard_as(query):
+    """What a watch is kept under: the reviews it hears, and whether it hears the chat alone, which a watch hearing
+    everything has to be kept apart from, or each would carry the other past what it has yet to hear."""
+    return (*sorted(query.get("branch", [])), *(["~chat"] if query.get("chat", [""])[0] == "1" else []))
 
 
 def heard_up_to(who, branches, event=None):
@@ -1850,6 +1941,509 @@ ALIGNED_KEPT = 8
 ALIGNING = threading.Lock()
 
 
+# --- A review held with a desk on another machine (see `peer`) ---
+#
+# A desk attaches a review to a host: the host serves the same review, its code sent to it as a git bundle when the
+# review is local work, and the two bring each other up to date whenever they reach each other. The attaching desk does
+# all the asking, so a host never has to reach it: it sends what it holds, and the host answers with what the two hold
+# together. Both are then the same, until either is written to.
+
+# What a request made on this machine is addressed to, which one through the tailnet never is.
+LOOPBACK = ("127.0.0.1", "localhost", "[::1]")
+
+# What a host shows until a review is attached to it: what it is waiting for, and a look every few seconds, which
+# reloads it into the review once one is there.
+WAITING_PAGE = b"""<!DOCTYPE html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Diff Desk host</title>
+<style>body { font: 15px/1.5 system-ui, sans-serif; background: #11141a; color: #c9d1d9; padding: 2em; }
+code { background: #1c2128; padding: 0.1em 0.3em; border-radius: 4px; }</style></head>
+<body><h1>Nothing attached yet</h1>
+<p>This desk is a host: it serves the reviews other desks attach to it, and none has been yet. From the desk serving
+a review, run <code>desk.py attach &lt;this host&gt; &lt;key&gt;</code>, as <code>desk.py host</code>
+printed it. This page opens the review as soon as it arrives.</p>
+<script>
+setInterval(async () => {
+  const state = await (await fetch("state", { cache: "no-store" })).json();
+  if (state.source && state.source.refs.length) location.reload();
+}, 3000);
+</script></body></html>
+"""
+
+# Woken by every write (see `told`), so what is written reaches the host at once while it answers.
+PEERING = threading.Event()
+# Where each review held with a host stands, by the name this desk files it under: when it last agreed with the host,
+# and why it could not when it did not. Shown on the page and by `desk.py peers`.
+PEER_STATUS = {}
+
+
+def served_again(source):
+    """Serve a source: collect its diffs and build the page around them. Answers with the payload, or why not.
+
+    Held from collecting to serving, as a rebuild holds it: an answer from GitHub landing meanwhile decorates what is
+    served again (see `redecorate`), and one reading the payload before this wrote would put it back.
+    """
+    Serving.source = source
+    register_desk()
+    with BUILDING:
+        try:
+            if Serving.is_host and not source.refs:
+                payload = gen_diff_data.nothing_served(source.root, source.base)
+                serve_payload(payload)
+                return payload, ""
+            payload = gen_diff_data.collect(source.root, source.base, source.refs)
+        except Exception as error:  # noqa: BLE001 - whatever went wrong belongs on the page, not in a traceback
+            print(f"SCAN FAILED {error}", flush=True)
+            return None, f"{type(error).__name__}: {error}"
+        if not payload["branches"]:
+            return None, f"nothing ahead of {source.base} in {source.root}"
+        serve_payload(payload)
+    files = sum(len(entry["files"]) for entry in payload["branches"])
+    print(f"SCANNED {len(payload['branches'])} branch(es), {files} file diffs", flush=True)
+    return payload, ""
+
+
+def attached_record(key):
+    """A review another desk holds with this one, as the merge reads it, or None for one this desk does not hold."""
+    held = read_json(ATTACHED).get(key)
+    if held is None:
+        return None
+    number = held.get("pr")
+    aliases = sorted({key, held["ref"], *([f"refs/diffdesk/pull/{number}"] if number else [])})
+    return {"key": key, "aliases": aliases, "pr": number, "ref": held["ref"]}
+
+
+def entry_number(entry):
+    """The number of the pull request a served ref is opened as, written as a string, or None."""
+    number = (entry.get("pr") or {}).get("number")
+    return None if number is None else str(number)
+
+
+def attached_to(entry, url, token):
+    """Attach one served ref to a host, and answer with the record this desk keeps of it.
+
+    A pull request served by its number is fetched by the host by its number. Anything else is local work, whose code
+    is sent (see `code_sent`).
+    """
+    number = (entry["pr"] or {}).get("number")
+    key = f"#{number}" if number else entry["ref"]
+    by_number = entry["ref"].startswith("refs/diffdesk/pull/")
+    record = {
+        "key": key,
+        "url": url,
+        "token": token,
+        "aliases": sorted({key, entry["ref"], *([f"refs/diffdesk/pull/{number}"] if number else [])}),
+        "pr": number,
+        "pull": entry["pr"],
+        "ref": None if by_number else entry["ref"],
+        "branch": entry["ref"],
+        "root": Serving.source.root,
+        "base": entry["baseRef"],
+    }
+    if by_number:
+        answer = asked_of_peer(url, token, "/peer/attach", {"key": key, "pr": entry["pr"], "desk": DESK_ID})
+        record["remote"] = answer["review"]
+    else:
+        record["remote"] = code_sent(record)
+        record["sent"] = gen_diff_data.stamp(record["root"], record["base"], [record["ref"]])
+    return record
+
+
+def peers_held():
+    """Every review this desk holds with a host, and where it stands with it."""
+    return {
+        key: {"url": record["url"], "remote": record.get("remote"), **PEER_STATUS.get(key, {})}
+        for key, record in read_json(PEERS).items()
+    }
+
+
+def peer_key():
+    """The key a desk attaching a review here proves itself with, drawn the first time it is asked for."""
+    if not PEER_KEY.exists():
+        gen_diff_data.write_whole(PEER_KEY, secrets.token_urlsafe(24))
+    return PEER_KEY.read_text().strip()
+
+
+def held_in(row, record):
+    """Whether a thread belongs to a review held with another desk, by the names this desk reads that review under."""
+    if record.get("pr") and row.get("prNumber") == record["pr"]:
+        return True
+    return row.get("review") == record["key"] or row.get("branch") in record["aliases"]
+
+
+def chat_opened_in(messages, record):
+    """The numbers of the threads of the chat opened under a review."""
+    return {
+        message["id"]
+        for message in messages
+        if message["id"] == message["thread"] and message.get("review") == record["key"]
+    }
+
+
+def held_state(record, rows=None, messages=None):
+    """A review held with another desk as it travels: its threads, the threads of the chat opened under it, and which of
+    its files have been read, each with the moment it was last written (see `peer`)."""
+    rows = read_notes() if rows is None else rows
+    messages = read_chat() if messages is None else messages
+    threads = {str(row["seq"]): row["uid"] for row in rows}
+    said = {str(message["id"]): message["uid"] for message in messages}
+    uids = {message["id"]: message["uid"] for message in messages}
+    opened = chat_opened_in(messages, record)
+    marks, clocks = read_ticks(), read_json(TICK_CLOCKS)
+    prefix = f"{record['key']} "
+    ticks = {
+        key[len(prefix) :]: [marks.get(key), clocks.get(key, "")]
+        for key in set(marks) | set(clocks)
+        if key.startswith(prefix)
+    }
+    return {
+        "rows": [peer.outgoing_row(row, threads, said) for row in rows if held_in(row, record)],
+        "chat": [
+            peer.outgoing_message(message, threads, said, uids) for message in messages if message["thread"] in opened
+        ],
+        "ticks": ticks,
+    }
+
+
+def state_digest(state):
+    """One string standing for a review as it travels, which two desks compare before sending it whole."""
+    return peer.digest([*state["rows"], *state["chat"], {"uid": "ticks", **state["ticks"]}])
+
+
+def heard_of(state):
+    """Move the clock on to the latest moment another desk wrote anything at, so what is written here next is later."""
+    stamps = [
+        at
+        for item in (
+            *state["rows"],
+            *state["chat"],
+            *(answer for row in state["rows"] for answer in row.get("replies", ())),
+        )
+        for at in (item.get("born"), *(item.get("clock") or {}).values())
+        if at
+    ]
+    stamps += [at for _, at in state["ticks"].values() if at]
+    CLOCK.observe(max(stamps, default=""))
+
+
+class Merge(NamedTuple):
+    """One merge of a review with another desk: what this desk held of it as it travels, the threads and the messages
+    of the two copies merged, and how this desk numbers them (see `Numbering`)."""
+
+    ours: dict
+    rows: list
+    chat: list
+    numbers: "Numbering"
+
+
+class Numbering(NamedTuple):
+    """How this desk numbers what a merge holds, by uid: every thread and every message of the chat, the ones new to
+    this desk included, which are numbered before anything is read back so a reference to one reads as its number."""
+
+    threads: dict
+    said: dict
+    fresh_rows: dict
+    fresh_said: dict
+
+
+def numbered(rows, messages, merged_rows, merged_chat):
+    """Number what a merge brings that this desk does not hold yet, next to everything it does (see `Numbering`)."""
+    by_uid = {row["uid"] for row in rows}
+    said_uids = {message["uid"] for message in messages}
+    seq = max((row.get("seq", 0) for row in rows), default=0)
+    number = max((message["id"] for message in messages), default=0)
+    fresh_rows = {item["uid"]: (seq := seq + 1) for item in merged_rows if item["uid"] not in by_uid}
+    fresh_said = {item["uid"]: (number := number + 1) for item in merged_chat if item["uid"] not in said_uids}
+    threads = {row["uid"]: str(row["seq"]) for row in rows} | {uid: str(at) for uid, at in fresh_rows.items()}
+    said = {message["uid"]: str(message["id"]) for message in messages}
+    said |= {uid: str(at) for uid, at in fresh_said.items()}
+    return Numbering(threads, said, fresh_rows, fresh_said)
+
+
+def rows_taken(record, rows, merge):
+    """Write the threads of a merge into the log, and answer with the threads that changed and who changed each.
+
+    A thread this desk holds keeps what it alone knows of it: its number, its batch, its news cursor and the names it
+    files its review under. One that is new is numbered here and filed under this desk's names for the review.
+    """
+    by_uid = {row["uid"]: row for row in rows}
+    was = {item["uid"]: item for item in merge.ours["rows"]}
+    numbers = merge.numbers
+    group = max((row.get("batch", 0) for row in rows), default=0) + 1
+    changed = []
+    for item in merge.rows:
+        row = peer.incoming_row(item, numbers.threads, numbers.said)
+        held = by_uid.get(item["uid"])
+        if held is None:
+            branch = record.get("branch") or record["ref"]
+            row.update(seq=numbers.fresh_rows[item["uid"]], batch=group, review=record["key"], branch=branch)
+            rows.append(row)
+            changed.append((row, row.get("who") or READER))
+            continue
+        row.update({key: held[key] for key in ("seq", "batch", "event", "eventBy", "review", "branch") if key in held})
+        events = {answer["uid"]: answer.get("event") for answer in held.get("replies") or ()}
+        for answer in row.get("replies") or ():
+            if events.get(answer["uid"]):
+                answer["event"] = events[answer["uid"]]
+        if item != was.get(item["uid"]):
+            before = {answer["uid"] for answer in held.get("replies") or ()}
+            added = [answer for answer in row.get("replies") or () if answer["uid"] not in before]
+            changed.append((held, (added[-1].get("who") if added else None) or READER))
+        held.clear()
+        held.update(row)
+    # A thread brought back from the pull request that turned out to be one written on a desk is folded into it.
+    kept = {item["uid"] for item in merge.rows}
+    rows[:] = [row for row in rows if not held_in(row, record) or row["uid"] in kept]
+    for row, by in changed:
+        touched(rows, row, by)
+    return changed
+
+
+def messages_taken(record, messages, merge, event):
+    """Write the messages of a merge into the chat, each new or changed one stamped as news on the shared cursor, which
+    stands at `event`."""
+    by_uid = {message["uid"]: message for message in messages}
+    was = {item["uid"]: item for item in merge.ours["chat"]}
+    numbers = merge.numbers
+    ids = {uid: int(at) for uid, at in numbers.said.items()}
+    for item in merge.chat:
+        message = peer.incoming_message(item, numbers.threads, numbers.said, ids)
+        held = by_uid.get(item["uid"])
+        if held is None:
+            message["id"] = numbers.fresh_said[item["uid"]]
+            if message["thread"] is None:
+                message["thread"] = message["id"]
+            if message["thread"] == message["id"]:
+                message["review"] = record["key"]
+            event += 1
+            message["event"] = event
+            messages.append(message)
+            continue
+        message.update({key: held[key] for key in ("id", "thread", "event", "review") if key in held})
+        # A report pinned here stays the file it was pinned from: what came back is the word that it was pinned.
+        if (held.get("report") or {}).get("key"):
+            message["report"] = held["report"]
+        if item != was.get(item["uid"]):
+            event += 1
+            message["event"] = event
+        held.clear()
+        held.update(message)
+
+
+def ticks_taken(record, theirs):
+    """Write which files of a review another desk has read, each tick or untick standing where it is the later one."""
+    marks, clocks = read_ticks(), read_json(TICK_CLOCKS)
+    for path, (mark, at) in theirs["ticks"].items():
+        key = f"{record['key']} {path}"
+        if at > clocks.get(key, ""):
+            clocks[key] = at
+            if mark is None:
+                marks.pop(key, None)
+            else:
+                marks[key] = mark
+    gen_diff_data.write_whole(TICK_CLOCKS, json.dumps(clocks, indent=1, sort_keys=True))
+    write_ticks(marks, merging=True)
+
+
+def taken_together(record, theirs, name):
+    """Merge what another desk holds of a review into what this one holds, and write it.
+
+    Whatever is new to this desk is numbered here, as anything written here is, and is news to every watch: the reader
+    on another device and the agents of another machine are somebody else, as the reader here is. The references a text
+    makes are read back as this desk's own numbers. Anything that merging changes is written as it was stamped where
+    it was written, never as a write of this desk's own.
+    """
+    heard_of(theirs)
+    with CHANGING:
+        rows, messages = read_notes(), read_chat()
+        now = CLOCK.now()
+        ours = held_state(record, rows, messages)
+        merged_rows = peer.merged_all(ours["rows"], theirs["rows"], now, revived_by=name)
+        merged_chat = peer.merged_all(ours["chat"], theirs["chat"], now)
+        numbers = numbered(rows, messages, merged_rows, merged_chat)
+        merge = Merge(ours, merged_rows, merged_chat, numbers)
+        changed = rows_taken(record, rows, merge)
+        messages_taken(record, messages, merge, latest_event(rows))
+        write_chat(messages, merging=True)
+        ticks_taken(record, theirs)
+        write_notes(rows, merging=True)
+    if changed or numbers.fresh_said:
+        print(f"PEER took {len(changed)} thread(s) and {len(numbers.fresh_said)} message(s) from {name}", flush=True)
+
+
+def carried_files(state):
+    """The files kept beside the log that a review held with another desk carries, by the name they are kept under."""
+    items = [*state["rows"], *state["chat"]]
+    items += [answer for row in state["rows"] for answer in row.get("replies") or ()]
+    items += [said for item in list(items) for said in item.get("edits") or ()]
+    return {image["file"] for item in items for image in item.get("images") or () if image.get("file")}
+
+
+def asked_of_peer(url, token, route, body=None, *, timeout=20):
+    """Ask another desk something, proving the right to with its key: its answer, or an OSError when it gives none."""
+    request = urllib.request.Request(
+        f"{url.rstrip('/')}{route}",
+        data=None if body is None else json.dumps(body).encode(),
+        headers={"Authorization": f"Bearer {token}", "Content-Type": "application/json"},
+        method="GET" if body is None else "POST",
+    )
+    with urllib.request.urlopen(request, timeout=timeout) as answer:
+        said = json.loads(answer.read() or b"null")
+    if isinstance(said, dict) and said.get("ok") is False:
+        raise OSError(said.get("error") or "the host refused it")
+    return said
+
+
+def code_sent(record):
+    """Send a local review's code to its host, its work on disk included, and answer with what the host now files the
+    review under.
+
+    Only what the host lacks travels: the commits from where the branch forked from its base, when the host holds that
+    commit, which it is asked about first, and the whole history otherwise.
+    """
+    root, ref = record["root"], record["ref"]
+    tip = peer.snapshot(root, ref)
+    fork = peer.git(root, "merge-base", record["base"], tip)
+    asked = asked_of_peer(record["url"], record["token"], "/peer/holds", {"commits": [fork]})
+    data = peer.bundled(root, tip, fork if asked["holds"].get(fork) else None)
+    order = {"key": record["key"], "ref": ref, "fork": fork, "bundle": data, "pr": record.get("pull"), "desk": DESK_ID}
+    return asked_of_peer(record["url"], record["token"], "/peer/attach", order, timeout=600)["review"]
+
+
+def duplicate_settled(reviewed, dupe, login, repo):
+    """Take one duplicate off the pull request unless somebody answered after it there: answer with "cleared", "kept",
+    or None when GitHub refused the deletion and it is to be tried again."""
+    thread = next(
+        (
+            thread
+            for thread in reviewed.threads
+            if any(node["databaseId"] == dupe.get("prComment") for node in thread["comments"]["nodes"])
+        ),
+        None,
+    )
+    said = thread["comments"]["nodes"] if thread else []
+    place = next((at for at, node in enumerate(said) if node["databaseId"] == dupe.get("prComment")), None)
+    if place is None:
+        return "cleared"
+    if any(author_of(node) != login for node in said[place + 1 :]):
+        return "kept"
+    went, _ = delete_comment(repo, dupe["prComment"])
+    return "cleared" if went else None
+
+
+def duplicates_cleared(record):
+    """Take off the pull request what two desks each posted of one remark or reply while they could not reach each
+    other, keeping the earlier post (see `peer.posted_together`).
+
+    A duplicate somebody has answered on the pull request stays, since taking it off would take the answer's context
+    with it: it is marked as kept, which the page says. A duplicate GitHub no longer holds is cleared as it is.
+    """
+    with CHANGING:
+        rows = [row for row in read_notes() if held_in(row, record)]
+    owing = [row for row in rows if any(item.get("dupes") for item in (row, *(row.get("replies") or ())))]
+    if not owing:
+        return
+    login = reader()
+    settled = {}
+    for row in owing:
+        reviewed, _ = review_threads(row.get("prRepo"), row.get("prNumber"))
+        if reviewed is None:
+            continue
+        for item in (row, *(row.get("replies") or ())):
+            for dupe in item.get("dupes") or ():
+                if not dupe.get("kept"):
+                    settled[dupe["prNode"]] = duplicate_settled(reviewed, dupe, login, row["prRepo"])
+    settled = {node: how for node, how in settled.items() if how}
+    if not settled:
+        return
+    with changing() as fresh:
+        for item in [item for row in fresh for item in (row, *(row.get("replies") or ()))]:
+            dupes = item.pop("dupes", None) or []
+            cleared = {dupe["prNode"] for dupe in dupes if settled.get(dupe.get("prNode")) == "cleared"}
+            kept = [
+                {**dupe, "kept": True} if settled.get(dupe["prNode"]) == "kept" else dupe
+                for dupe in dupes
+                if dupe["prNode"] not in cleared
+            ]
+            if kept:
+                item["dupes"] = kept
+            if cleared:
+                item["dupesCleared"] = sorted({*item.get("dupesCleared", ()), *cleared})
+    print(f"DUPLICATES {sum(how == 'cleared' for how in settled.values())} taken off the pull request", flush=True)
+
+
+def kept_with_host(key, record):
+    """Bring one review held with a host up to date with it, both ways: its code when it is local work that moved on,
+    then everything written about it, then the files any of that carries."""
+    url, token = record["url"], record["token"]
+    if record.get("ref"):
+        marked = gen_diff_data.stamp(record["root"], record["base"], [record["ref"]])
+        if marked != record.get("sent"):
+            record["remote"] = code_sent(record)
+            record["sent"] = marked
+            with CHANGING:
+                held = read_json(PEERS)
+                held[key] = record
+                gen_diff_data.write_whole(PEERS, json.dumps(held, indent=1, sort_keys=True))
+    state = held_state(record)
+    here = state_digest(state)
+    remote = urllib.parse.quote(record["remote"], safe="")
+    if record.get("agreed") == here:
+        there = asked_of_peer(url, token, f"/peer/digest?review={remote}")["digest"]
+        if there == here:
+            return
+    answer = asked_of_peer(
+        url, token, "/peer/exchange", {"review": record["remote"], "name": peer.desk_name(), **state}
+    )
+    taken_together(record, answer, answer.get("name") or "the host")
+    for file in answer.get("missing") or ():
+        if (MEDIA / file).is_file():
+            request = urllib.request.Request(
+                f"{url.rstrip('/')}/media?name={urllib.parse.quote(file)}",
+                data=(MEDIA / file).read_bytes(),
+                headers={"Content-Type": "application/octet-stream"},
+                method="POST",
+            )
+            with urllib.request.urlopen(request, timeout=300):
+                pass
+    state = held_state(record)
+    for file in sorted(carried_files(state)):
+        if not (MEDIA / file).is_file():
+            with urllib.request.urlopen(f"{url.rstrip('/')}/media/{urllib.parse.quote(file)}", timeout=300) as got:
+                attached(file, got.read())
+    duplicates_cleared(record)
+    record["agreed"] = state_digest(held_state(record))
+    with CHANGING:
+        held = read_json(PEERS)
+        if key in held:
+            held[key] = record
+            gen_diff_data.write_whole(PEERS, json.dumps(held, indent=1, sort_keys=True))
+
+
+def keep_with_hosts():
+    """Keep every review held with a host up to date with it, for as long as the desk runs.
+
+    Woken by every write here and every few seconds otherwise, which is how what is written on the host reaches this
+    desk. A host that does not answer is left alone for a while, and nothing is lost meanwhile: both sides keep what
+    they wrote until the next time they reach each other.
+    """
+    resting = {}
+    while True:
+        PEERING.wait(timeout=PEER_EVERY)
+        PEERING.clear()
+        for key, record in read_json(PEERS).items():
+            if time.monotonic() < resting.get(key, 0):
+                continue
+            try:
+                kept_with_host(key, record)
+            except (OSError, RuntimeError, ValueError, KeyError) as trouble:
+                resting[key] = time.monotonic() + PEER_RESTING
+                PEER_STATUS[key] = {**PEER_STATUS.get(key, {}), "ok": False, "error": str(trouble)[:300]}
+                continue
+            resting.pop(key, None)
+            PEER_STATUS[key] = {"ok": True, "at": time.strftime("%Y-%m-%d %H:%M:%S"), "url": record["url"]}
+
+
 class Handler(BaseHTTPRequestHandler):
     # Who is making the request, for a request that writes to the log or asks for an agent's news (see `_author`).
     author = None
@@ -1893,6 +2487,14 @@ class Handler(BaseHTTPRequestHandler):
             return None, f"{name!r} already stands for someone other than an agent"
         return f"agent:{name}", ""
 
+    def _peer_allowed(self):
+        """Whether a request of another desk carries this desk's key, answered with a refusal when it does not."""
+        given = self.headers.get("Authorization") or ""
+        if hmac.compare_digest(given.encode(), f"Bearer {peer_key()}".encode()):
+            return True
+        self._json({"ok": False, "error": "that is not this desk's key: ask its host for the one it printed"}, 403)
+        return False
+
     def do_GET(self):
         route = urlparse(self.path)
         query = parse_qs(route.query)
@@ -1908,6 +2510,7 @@ class Handler(BaseHTTPRequestHandler):
             "/watching": lambda: {"agents": watching()},
             "/chat": lambda: {"messages": files_named(timed_reports(read_chat()))},
             "/desks": lambda: {"desks": running_desks(), "port": PORT, "homePort": HOME_PORT},
+            "/peers": lambda: {"peers": peers_held()},
         }
         # What is answered from the arguments it is asked with.
         asked = {
@@ -1918,6 +2521,7 @@ class Handler(BaseHTTPRequestHandler):
             "/chat/export": self._export,
             "/unfurl": self._unfurl,
             "/file": self._file,
+            "/peer/digest": self._peer_digest,
         }
         # What is answered from the rest of its path: a file a comment carries, a file of a report pinned in the chat.
         prefixed = next(
@@ -1935,7 +2539,11 @@ class Handler(BaseHTTPRequestHandler):
             # cookie is what makes every request of the page the reader's, and it lasts as long as a page can stay
             # open, since one restored by a browser coming back is not asked for again.
             key = f"{READER_COOKIE}={reader_key()}; Path=/; Max-Age=31536000; SameSite=Strict; HttpOnly"
-            self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8", headers=(("Set-Cookie", key),))
+            # A host nothing has been attached to yet has no review to lay out, which the page is never without.
+            page = (
+                WAITING_PAGE if Serving.is_host and not (Serving.source and Serving.source.refs) else PAGE.read_bytes()
+            )
+            self._send(200, page, "text/html; charset=utf-8", headers=(("Set-Cookie", key),))
         elif path in held:
             self._json(held[path]())
         elif path == "/data":
@@ -1970,6 +2578,7 @@ class Handler(BaseHTTPRequestHandler):
                     "stale": gen_diff_data.desk_version() != gen_diff_data.RUNNING,
                     "source": source._asdict() if source else None,
                     "startedBy": Serving.started_by,
+                    "peers": peers_held(),
                 }
             )
         elif path in asked:
@@ -2011,7 +2620,7 @@ class Handler(BaseHTTPRequestHandler):
         """Where the asking agent last stopped watching the reviews it names, and whether the desk restarted since."""
         if self._watcher() is None:
             return
-        stopped = heard_up_to(self.author, tuple(sorted(query.get("branch", [])))) or {}
+        stopped = heard_up_to(self.author, heard_as(query)) or {}
         self._json({"event": stopped.get("event"), "restarted": stopped.get("desk", SERVING) != SERVING})
 
     def _news(self, query):
@@ -2028,8 +2637,11 @@ class Handler(BaseHTTPRequestHandler):
             return
         branches = tuple(sorted(query.get("branch", [])))
         since = int(query.get("since", ["0"])[0])
+        # A watch on the chat alone hears nothing of the threads of the diff.
+        is_chat_only = query.get("chat", [""])[0] == "1"
+        kept_as = heard_as(query)
         deadline = time.monotonic() + min(float(query.get("wait", ["0"])[0]), WAIT_LONGEST)
-        heard_up_to(self.author, branches, since)
+        heard_up_to(self.author, kept_as, since)
         with NEWS:
             WAITING[self.author] = WAITING.get(self.author, 0) + 1
         try:
@@ -2038,7 +2650,7 @@ class Handler(BaseHTTPRequestHandler):
                     written = Watch.written
                 fresh = [
                     row
-                    for row in read_notes()
+                    for row in ([] if is_chat_only else read_notes())
                     if row.get("event", 0) > since
                     and row.get("eventBy") not in (self.author, DESK)
                     and (not branches or row.get("branch") in branches)
@@ -2064,7 +2676,7 @@ class Handler(BaseHTTPRequestHandler):
                 WAITING[self.author] -= 1
                 WAITED[self.author] = time.monotonic()
         if fresh or said:
-            heard_up_to(self.author, branches, max(item["event"] for item in fresh + said))
+            heard_up_to(self.author, kept_as, max(item["event"] for item in fresh + said))
         # Each message of the chat goes with the title of its thread, which a message further down does not carry.
         titles = {number: thread[0].get("title", "") for number, thread in threads.items()}
         said = [{**message, "title": titles.get(message["thread"], "")} for message in said]
@@ -2130,7 +2742,7 @@ class Handler(BaseHTTPRequestHandler):
         """
         given = pathlib.Path(os.path.expanduser(str(self._body().get("path") or "")))
         host = self.headers.get("Host", "").rsplit(":", 1)[0]
-        if self._author()[0] != READER or host not in ("127.0.0.1", "localhost", "[::1]"):
+        if self._author()[0] != READER or host not in LOOPBACK:
             self._send(403)
             return
         if not given.is_absolute() or not given.exists():
@@ -2207,6 +2819,9 @@ class Handler(BaseHTTPRequestHandler):
             }
             if thread is None:
                 said["title"] = title
+                # The review it is opened under, which decides whether it goes to that review's host (see `peer`).
+                if order.get("review"):
+                    said["review"] = str(order["review"])
             if order.get("on") is not None:
                 said["on"] = order["on"]
             pinned = threads.get(said["thread"], ())
@@ -2217,7 +2832,7 @@ class Handler(BaseHTTPRequestHandler):
             if order.get("images"):
                 said["images"] = carried(order)
             messages.append(said)
-            gen_diff_data.write_whole(CHAT, "".join(json.dumps(message) + "\n" for message in messages))
+            write_chat(messages)
         told()
         print(f"CHAT [{said['thread']}] {said['who']}: {' '.join(text.split())}", flush=True)
         self._json({"ok": True, "id": said["id"], "thread": said["thread"]})
@@ -2236,7 +2851,7 @@ class Handler(BaseHTTPRequestHandler):
             if self.author != READER and found["who"] != self.author:
                 return f"message #{found['id']} is {spoken_name(found['who'])}'s word, theirs or the reader's to change"
             change(found, messages)
-            gen_diff_data.write_whole(CHAT, "".join(json.dumps(message) + "\n" for message in messages))
+            write_chat(messages)
         told()
         return ""
 
@@ -2273,7 +2888,7 @@ class Handler(BaseHTTPRequestHandler):
                 if source and is_same:
                     other["pinned"] = False
             found["pinned"] = bool(order.get("pinned"))
-            gen_diff_data.write_whole(CHAT, "".join(json.dumps(message) + "\n" for message in messages))
+            write_chat(messages)
         told()
         self._json({"ok": True})
 
@@ -2303,7 +2918,7 @@ class Handler(BaseHTTPRequestHandler):
                 reactions.pop(content, None)
             if not reactions:
                 del found["reactions"]
-            gen_diff_data.write_whole(CHAT, "".join(json.dumps(message) + "\n" for message in messages))
+            write_chat(messages)
         told()
         self._json({"ok": True})
 
@@ -2518,6 +3133,11 @@ class Handler(BaseHTTPRequestHandler):
             "/chat/pin": self._chat_pin,
             "/chat/react": self._chat_react,
             "/stop": self._stop,
+            "/peers/attach": self._peers_attach,
+            "/peers/detach": self._peers_detach,
+            "/peer/holds": self._peer_holds,
+            "/peer/attach": self._peer_attach,
+            "/peer/exchange": self._peer_exchange,
         }
         serving = routes.get(path)
         if serving is None:
@@ -2529,7 +3149,128 @@ class Handler(BaseHTTPRequestHandler):
             if self.author is None:
                 self._json({"ok": False, "error": refused}, 403)
                 return
+        if path.startswith("/peer/") and not self._peer_allowed():
+            return
+        # Attaching sends a review's code wherever it is told, so it is asked for on this machine alone.
+        if path.startswith("/peers/") and self.headers.get("Host", "").rsplit(":", 1)[0] not in LOOPBACK:
+            self._json({"ok": False, "error": "a review is attached from the machine serving it"}, 403)
+            return
         serving()
+
+    def _peers_attach(self):
+        """Attach reviews this desk serves to a host, which then holds them with this desk (see `peer`).
+
+        A pull request served by its number is fetched there by its number, as here. A local branch is sent there, its
+        work on disk included, and sent again whenever it moves on.
+        """
+        order = self._body()
+        url, token = (order.get("url") or "").rstrip("/"), order.get("token") or ""
+        payload = json.loads(DATA.read_text()) if DATA.exists() else {"branches": []}
+        attached_now = []
+        for wanted in order.get("refs") or [entry["ref"] for entry in payload["branches"]]:
+            named = (wanted, wanted.removeprefix("#"))
+            entry = next(
+                (entry for entry in payload["branches"] if entry["ref"] in named or entry_number(entry) in named), None
+            )
+            if entry is None:
+                self._json({"ok": False, "error": f"{wanted} is not under review here"})
+                return
+            try:
+                record = attached_to(entry, url, token)
+            except (OSError, RuntimeError, ValueError, KeyError) as trouble:
+                self._json({"ok": False, "error": f"the host did not take {wanted}: {trouble}"})
+                return
+            with CHANGING:
+                held = read_json(PEERS)
+                held[record["key"]] = record
+                gen_diff_data.write_whole(PEERS, json.dumps(held, indent=1, sort_keys=True))
+            attached_now.append({"review": record["key"], "remote": record["remote"]})
+            print(f"ATTACHED {record['key']} to {url} as {record['remote']}", flush=True)
+        PEERING.set()
+        self._json({"ok": True, "attached": attached_now})
+
+    def _peers_detach(self):
+        """Stop holding a review with its host. Both keep what they hold of it, and neither hears of the other again."""
+        order = self._body()
+        with CHANGING:
+            held = read_json(PEERS)
+            gone = held.pop(order.get("review"), None)
+            gen_diff_data.write_whole(PEERS, json.dumps(held, indent=1, sort_keys=True))
+        PEER_STATUS.pop(order.get("review"), None)
+        if gone is None:
+            self._json({"ok": False, "error": f"{order.get('review')} is held with no host"})
+            return
+        self._json({"ok": True})
+
+    def _peer_digest(self, query):
+        """The digest of a review held here for another desk (see `state_digest`), which it compares with its own."""
+        if self._peer_allowed():
+            record = attached_record(query.get("review", [""])[0])
+            self._json({"digest": state_digest(held_state(record)) if record else None})
+
+    def _peer_holds(self):
+        """Which of the commits named this desk's repository holds, fetching from its remotes first when it lacks any,
+        so a desk sending a review's code sends only what is missing."""
+        commits = self._body().get("commits") or []
+        root = Serving.source.root if Serving.source else "."
+        if not all(peer.holds(root, commit) for commit in commits):
+            with contextlib.suppress(RuntimeError):
+                peer.git(root, "fetch", "--all", "--quiet")
+        self._json({"ok": True, "holds": {commit: peer.holds(root, commit) for commit in commits}})
+
+    def _peer_attach(self):
+        """Hold a review another desk attaches here: fetch it by number when it is a pull request served that way, else
+        take in the bundle of its code, and serve it beside whatever this desk serves already."""
+        order = self._body()
+        source = Serving.source
+        if source is None:
+            self._json({"ok": False, "error": "this desk serves no repository to hold a review in"})
+            return
+        pull = order.get("pr") or {}
+        number = pull.get("number")
+        if order.get("bundle"):
+            ref = f"refs/diffdesk/peer/{order['desk']}/{order['ref']}"
+            try:
+                peer.unbundled(source.root, order["bundle"], ref)
+            except RuntimeError as trouble:
+                self._json({"ok": False, "error": str(trouble)})
+                return
+            wanted = f"{order['fork']}..{ref}"
+            if number:
+                gen_diff_data.STACKED[ref] = pull
+        elif number:
+            ref, wanted = f"refs/diffdesk/pull/{number}", str(number)
+        else:
+            self._json({"ok": False, "error": "neither code nor a pull request to hold"})
+            return
+        key = f"#{number}" if number else ref
+        with CHANGING:
+            held = read_json(ATTACHED)
+            held[key] = {"wanted": wanted, "ref": ref, "pr": number, "pull": pull or None, "desk": order.get("desk")}
+            gen_diff_data.write_whole(ATTACHED, json.dumps(held, indent=1, sort_keys=True))
+        refs = [served for served in source.refs if served != wanted and not served.endswith(f"..{ref}")]
+        if number:
+            refs = [served for served in refs if served not in (str(number), f"#{number}", f"pr/{number}")]
+        _, refused = served_again(Source(source.root, source.base, [*refs, wanted]))
+        if refused:
+            self._json({"ok": False, "error": refused})
+            return
+        print(f"HOLDING {key} for {order.get('desk')}", flush=True)
+        self._json({"ok": True, "review": key})
+
+    def _peer_exchange(self):
+        """Merge what another desk holds of a review into what this one holds, and answer with what the two hold
+        together, and which of the files it carries this desk lacks."""
+        order = self._body()
+        record = attached_record(order.get("review"))
+        if record is None:
+            self._json({"ok": False, "error": f"{order.get('review')} is not held here: attach it first"})
+            return
+        theirs = {"rows": order.get("rows") or [], "chat": order.get("chat") or [], "ticks": order.get("ticks") or {}}
+        taken_together(record, theirs, order.get("name") or "another device")
+        state = held_state(record)
+        missing = sorted(file for file in carried_files(theirs) if not (MEDIA / file).is_file())
+        self._json({**state, "ok": True, "missing": missing, "name": peer.desk_name()})
 
     def _stop(self):
         """Stop serving, once the answer is on its way out.
@@ -2575,23 +3316,10 @@ class Handler(BaseHTTPRequestHandler):
         else:
             root, base, refs = serving.root, serving.base, list(serving.refs)
         print(f"SCAN {root} {base} {refs or '(every branch ahead)'}", flush=True)
-        Serving.source = Source(root, base, refs)
-        register_desk()
-        # Held from collecting to serving, as a rebuild holds it: an answer from GitHub landing meanwhile decorates
-        # what is served again (see `redecorate`), and one reading the payload before this wrote would put it back.
-        with BUILDING:
-            try:
-                payload = gen_diff_data.collect(root, base, refs)
-            except Exception as error:  # noqa: BLE001 - whatever went wrong belongs on the page, not in a traceback
-                print(f"SCAN FAILED {error}", flush=True)
-                self._json({"ok": False, "error": f"{type(error).__name__}: {error}"})
-                return
-            if not payload["branches"]:
-                self._json({"ok": False, "error": f"nothing ahead of {base} in {root}"})
-                return
-            serve_payload(payload)
-        files = sum(len(entry["files"]) for entry in payload["branches"])
-        print(f"SCANNED {len(payload['branches'])} branch(es), {files} file diffs", flush=True)
+        payload, refused = served_again(Source(root, base, refs))
+        if refused:
+            self._json({"ok": False, "error": refused})
+            return
         self._json({"ok": True, "data": payload})
 
     def _record(self):
@@ -3261,13 +3989,20 @@ class Server(ThreadingHTTPServer):
     request_queue_size = 128
 
 
-def main(source=None, started_by=None):
+def main(source=None, started_by=None, *, is_host=False):
     Serving.source = source
     Serving.started_by = started_by
+    Serving.is_host = is_host
     # The comments may have been written under a name the repository has since left, so GitHub is asked once what each
     # name the log holds stands for now (see `same_repo`).
     for slug in {row["prRepo"] for row in read_notes() if row.get("prRepo")}:
         gen_diff_data.recalled(f"slug:{slug}", gen_diff_data.slug_of, slug)
+    # What a review held here for another desk is opened as on GitHub, which a ref of its own cannot say (see
+    # `_peer_attach`).
+    for held in read_json(ATTACHED).values():
+        if held.get("pull") and held["ref"].startswith("refs/diffdesk/peer/"):
+            gen_diff_data.STACKED[held["ref"]] = held["pull"]
+    threading.Thread(target=keep_with_hosts, daemon=True).start()
     print(f"diff desk on http://127.0.0.1:{PORT}/  (comments -> {NOTES})", flush=True)
     Serving.server = Server(("127.0.0.1", PORT), Handler)
     register_desk()

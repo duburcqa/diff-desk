@@ -14,7 +14,7 @@ from urllib.parse import quote
 import pytest
 
 import gen_diff_data
-from conftest import AGENT, FIRST_EDIT, SECOND_EDIT, until
+from conftest import AGENT, FIRST_EDIT, SECOND_EDIT, attached, until
 
 playwright = pytest.importorskip("playwright.sync_api")
 
@@ -6562,3 +6562,39 @@ def test_a_message_of_the_chat_carries_files_and_shows_its_links(page, desk, sit
     opened = desk.home / "opened.log"
     until(lambda: opened.exists() and str(notes) in opened.read_text().splitlines())
     assert page.locator(".chat .say .carrying img").count() == 0
+
+
+def test_a_review_held_with_a_host_reads_there_and_a_thread_opened_there_comes_back(browser, pair):
+    here, _ = attached(pair)
+    order = {"review": here, "branch": here, "path": "sample.py", "line": FIRST_EDIT, "side": "new"}
+    pair.laptop.post("/comments", {**order, "text": "read on the phone"})
+    context = browser.new_context(viewport={"width": 1500, "height": 900})
+    opened = context.new_page()
+    problems = []
+    opened.on("pageerror", lambda error: problems.append(str(error)))
+    try:
+        # The host, as a phone reaches it once the laptop has gone: the review, and what the laptop said on it.
+        until(lambda: any(row.get("text") == "read on the phone" for row in pair.host.get("/comments")), seconds=30)
+        opened.goto(f"{pair.host.url}/", wait_until="load")
+        opened.wait_for_selector("section.file")
+        opened.locator(".thread .said", has_text="read on the phone").first.wait_for()
+        # A thread of the chat opened there is opened under the review on screen, and so reaches the laptop.
+        opened.locator("#chatopen").click()
+        opened.locator("#chatnew").click()
+        opened.locator("#chatname").fill("Asked from the metro")
+        opened.locator("#chattext").fill("why does line ten move?")
+        opened.locator("#chatsend").click()
+
+        def back_on_the_laptop():
+            said = pair.laptop.get("/chat")["messages"]
+            return next((message for message in said if message.get("title") == "Asked from the metro"), None)
+
+        assert until(back_on_the_laptop, seconds=30)["review"] == here
+        # And the laptop's settings say where the review stands with its host.
+        opened.goto(f"{pair.laptop.url}/", wait_until="load")
+        opened.wait_for_selector("section.file")
+        opened.locator("#settingsopen").click()
+        opened.locator("#deskslist").get_by_text("in step since").wait_for()
+        assert problems == []
+    finally:
+        context.close()
