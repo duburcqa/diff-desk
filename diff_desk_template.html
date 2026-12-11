@@ -10170,7 +10170,12 @@
       const page = document.documentElement;
       const box = (held) => (held && held.getClientRects().length ? held.getBoundingClientRect() : null);
       const span = (held) => (box(held) ? `${Math.round(box(held).top)}-${Math.round(box(held).bottom)}` : "-");
+      const across = (held) => (box(held) ? `${Math.round(box(held).left)}-${Math.round(box(held).right)}` : "-");
+      const turned = (screen.orientation && screen.orientation.type) || "";
       figures.textContent = [
+        `wide inner ${innerWidth} client ${page.clientWidth} scroll ${page.scrollWidth} seen ${Math.round(seen.width)} at ${Math.round(seen.offsetLeft)}`,
+        `screen ${screen.width}x${screen.height} ${turned} dpr ${devicePixelRatio} phone ${isPhone()}`,
+        `across body ${across(document.body)} header ${across(document.querySelector("header"))} dock ${across(els.dock)} main ${across(els.main)}`,
         `inner ${innerHeight} client ${page.clientHeight} scrollY ${Math.round(scrollY)}`,
         `seen ${Math.round(seen.height)} at ${Math.round(seen.offsetTop)}`,
         `keyboard ${page.dataset.keyboard} top ${page.style.getPropertyValue("--seen-top") || "-"} foot ${page.style.getPropertyValue("--seen-foot") || "-"}`,
