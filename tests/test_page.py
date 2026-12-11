@@ -639,14 +639,15 @@ def test_a_folder_is_reviewed_at_once_from_a_box_shown_while_hovered(page, desk)
     assert shelf.get_attribute("data-done") == "true"
     assert set(shelf.locator(".fileitem").evaluate_all("(rows) => rows.map((row) => row.dataset.done)")) == {"true"}
     assert page.locator("section.file[data-path='pkg/sub/deep.py']").get_attribute("data-done") == "true"
-    assert any(mark.endswith("pkg/sub/deep.py") for mark in desk.get("/reviewed")["marks"])
+    # The page tells the desk after it has drawn the tick, so the desk is waited for rather than read at once.
+    until(lambda: any(mark.endswith("pkg/sub/deep.py") for mark in desk.get("/reviewed")["marks"]))
 
     # Unticked, the folder and its files are open again.
     head.hover()
     box.uncheck()
     page.wait_for_selector("#filelist .folder[data-done='true']", state="detached")
     assert set(shelf.locator(".fileitem").evaluate_all("(rows) => rows.map((row) => row.dataset.done)")) == {"false"}
-    assert not any(mark.endswith("pkg/sub/deep.py") for mark in desk.get("/reviewed")["marks"])
+    until(lambda: not any(mark.endswith("pkg/sub/deep.py") for mark in desk.get("/reviewed")["marks"]))
 
 
 def test_a_comment_keeps_its_code_and_its_line_breaks(page, desk):
@@ -2589,7 +2590,8 @@ def test_a_review_keeps_its_comments_and_ticks_however_it_is_opened(page, desk):
         page.wait_for_selector(f"section.file[data-path='{name}'][data-done='false']")
         unanswered.locator("input[type=checkbox]").check()
         page.wait_for_selector(f"section.file[data-path='{name}'][data-done='true']")
-        assert [held for held in desk.get("/reviewed")["marks"] if held.endswith(name)] == [f"#21 {name}"]
+        # Waited for, as the desk hears of a tick after the page draws it.
+        until(lambda: [held for held in desk.get("/reviewed")["marks"] if held.endswith(name)] == [f"#21 {name}"])
     finally:
         gen_diff_data.run(desk.repo, "update-ref", "-d", "refs/diffdesk/pull/21")
         gen_diff_data.run(desk.repo, "remote", "remove", "origin")
@@ -4133,7 +4135,7 @@ def test_marking_a_file_reviewed_outlives_the_browser_it_was_made_in(page, desk)
     forgotten.locator("input[type=checkbox]").uncheck()
     page.wait_for_selector("section.file[data-path='sample.py'][data-done='false']")
     assert forgotten.get_attribute("data-done") == "false"
-    assert desk.get("/reviewed")["marks"] == {}
+    until(lambda: desk.get("/reviewed")["marks"] == {})
 
 
 def test_a_reply_can_be_rewritten_and_a_comment_and_its_last_reply_deleted_from_the_page(page, desk):
