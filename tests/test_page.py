@@ -6614,3 +6614,25 @@ def test_a_review_held_with_a_host_reads_there_and_a_thread_opened_there_comes_b
         assert problems == []
     finally:
         context.close()
+
+
+def test_many_branches_scroll_in_their_row_rather_than_widen_a_phone_page(phone):
+    # Branches enough to run far past a phone's width, as a desk serving a whole stack has.
+    phone.evaluate("""() => {
+      const tabs = document.getElementById('tabs');
+      for (let at = 0; at < 12; at += 1) {
+        const tab = Object.assign(document.createElement('button'), { className: 'tab' });
+        tab.textContent = `branch-with-a-long-name-${at}`;
+        tabs.append(tab);
+      }
+    }""")
+    settle(phone)
+    widths = phone.evaluate("""() => ({
+      page: document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      tabs: document.getElementById('tabs').scrollWidth - document.getElementById('tabs').clientWidth,
+      edge: document.getElementById('tabs').getBoundingClientRect().right - document.documentElement.clientWidth,
+    })""")
+    # A page wider than the screen is zoomed out whole by a phone's browser, to show what overflows.
+    assert widths["page"] <= 0
+    assert widths["edge"] <= 0
+    assert widths["tabs"] > 0

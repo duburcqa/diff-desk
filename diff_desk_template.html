@@ -346,7 +346,10 @@
   #goback:disabled { color: var(--faint); cursor: default; }
   #goback:disabled svg { opacity: 0.4; }
   #goto.lost { border-color: var(--del-ink); color: var(--del-ink); }
-  .tabs { flex: none; }
+  /* As wide as its branches, up to the bar's own width, past which it scrolls on its own: a row wider than the screen
+     widens the page, and a phone then zooms the whole page out to show it, every line of code with it. */
+  .tabs { flex: none; max-width: 100%; overflow-x: auto; scrollbar-width: thin; }
+  .tab { flex: none; white-space: nowrap; }
   .toggle[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
   select:focus-visible, .toggle:focus-visible, input:focus-visible, .tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
@@ -1745,6 +1748,8 @@
     /* The dock stands over the top of the page, as tall as 'measureHead' measures it. */
     body { padding-top: var(--head); }
     header { position: static; padding: 6px 8px; gap: 6px; }
+    /* Swiped across, as every row of a phone is. */
+    .tabs { scrollbar-width: none; }
     /* What the dock and its sheet do, the bar does not do again: it keeps what is being reviewed. */
     header .tally, header .jumps, header > .steps, header .search, #settingsopen, #logopen, #chatopen, #moved:disabled { display: none; }
     #scope { flex: 1 1 0; min-width: 0; max-width: none; }
@@ -7062,6 +7067,9 @@
       });
       els.tabs.append(tab);
     });
+    // The branch being read stays in sight in a row that scrolls, however far along it stands.
+    const shown = els.tabs.querySelector('.tab[aria-selected="true"]');
+    if (shown) els.tabs.scrollLeft = shown.offsetLeft - els.tabs.offsetLeft - 2;
   }
 
   /* ---------- picking what to review ---------- */
