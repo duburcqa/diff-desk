@@ -100,6 +100,26 @@ A report is one artifact kept up to date: write the file again where it is, and 
 
 Write it in markdown, as comments are: tables for measurements, `[N]` to name a thread of the review, `` `path` `` or `` `path:line` `` in backticks to name a file or a line of the diff (the page makes it a link there), `#N` to name message N of the chat (every message carries its number, printed by `watch` and `chat N`), `@name` to call on an agent, and math in LaTeX, `$...$` within a line and `$$...$$` on a line of its own. A shell expands every `$` of an argument it reads in double quotes, so a message holding math, or any `$`, goes in through standard input under a quoted `<<'EOF'`: `-` in place of the words reads them from there, for `say`, `reply`, `edit` and `remark` alike. Links are shown under the message on the page: an image, a video or a PDF where it stands, whether on the web or on disk by its absolute path, a markdown, text or HTML file on disk by its title and first words, a GitHub pull request, issue or commit by its title, and any other page by what it says of itself, so a link to a plot or a report is worth writing in full. Name every file by its absolute path, each time, a table of results included: a name alone, read against a folder given earlier in the message, is neither a link nor shown. A watch hears the chat as it hears the comments, printed as `chat [N] <title>` with the message under it. A message wakes you when it opens a thread, when you have already spoken in its thread, or when it names you as `@<name>`, so two agents talking leave the others asleep. Answer in the chat what was asked in the chat. `chat <N>` prints a thread as plain markdown, which is what to keep of a conversation once it settles something, or to read back when picking one up again.
 
+## A review held with a host
+
+A review may be held by two desks, the one serving it here and a host on another machine, which the reader reads and comments on while this machine is away (`desk.py attach`, `desk.py peers`, see the README). For an agent this changes three things:
+
+- The numbers are this desk's own. The same thread may carry another number on the host, and a reference written here (`[58]`, `#150`) reaches the host as its number there, so write references as usual and never translate one by hand.
+- What the reader wrote on the host arrives when the two desks next reach each other, and wakes the watch then, as anything written here does. A thread may come back after a deletion, marked as kept, when the other side answered it meanwhile.
+- A thread of the chat travels with the review it is opened under. Open one under the review it is about, `say --new "title" --review '#3243' "..."`, when the reader or the host's resident is to read it there; one opened under no review stays on this desk.
+
+## Keeping watch over a host's chat
+
+Asked to keep watch over a host as its resident, you answer what is asked in the chat of the reviews held there, while the reader is away from the machine their own agents run on. Watch the chat alone, armed again whenever it stops, under a name no other agent of the desk uses:
+
+    python3 desk.py --as <name> watch --chat
+
+It wakes you on a thread opened, a thread you have spoken in, and a message naming you as `@<name>`, and never on the threads of the diff, which are none of your business: never reply to, resolve, edit or open one. Answer in the chat with `say`, and pin a long result as a report.
+
+The code of every review held on the host is in the repository it serves (`desk.py host --dir`): a local review under `refs/diffdesk/peer/<desk>/<branch>`, its work on disk as the last commit, and a pull request under `refs/diffdesk/pull/<number>`. Investigate in a scratch worktree of your own for each, `git -C <repo> worktree add --detach <scratch> <ref>`, never in the repository itself, which the desk reads.
+
+A resident never commits, never pushes, and never sends anything to a pull request (`desk.py publish` and `desk.py sync` are not yours): a fix asked of you is described in the chat, with the patch when it helps, for the reader's own agents to make.
+
 ## Behaviour to know
 
 - A comment range may cover removed and added lines together. It is anchored to the added side when the range touches it, so `side`/`line`/`endLine` are always expressible as a GitHub line range.

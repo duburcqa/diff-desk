@@ -4060,6 +4060,8 @@
   // it was pinned under, from an origin of its own (see '/report'), and runs in a sandbox, as one on the web does in
   // its own.
   function openReport(message) {
+    // Pinned on another desk, whose file this one cannot open: its card names where it is.
+    if (message.report.elsewhere) return;
     const { source, key } = message.report;
     chat.reportsSeen[message.id] = message.report.at;
     try {
@@ -4167,7 +4169,9 @@
     els.chatsend.disabled = true;
     const images = chatFiles();
     const answering = !isNew && chat.answering !== null ? { on: chat.answering } : {};
-    const outcome = await post("chat", isNew ? { title, text, images } : { thread: chat.open, text, images, ...answering });
+    // A thread is opened under the review on screen, which is what takes it to the host that review is held with.
+    const under = isNew && branch() ? { review: review() } : {};
+    const outcome = await post("chat", isNew ? { title, text, images, ...under } : { thread: chat.open, text, images, ...answering });
     els.chatsend.disabled = false;
     if (!outcome.ok) {
       els.chatresult.textContent = outcome.error || "not sent";
@@ -6135,6 +6139,22 @@
       const mark = document.createElement("span");
       mark.className = "mark outdated";
       mark.textContent = "rewritten after posting";
+      tools.append(mark);
+    }
+    // Deleted on another device that had not seen what was said here meanwhile, so it was kept (see `peer.merged`).
+    if (note.revived) {
+      const mark = document.createElement("span");
+      mark.className = "mark outdated";
+      mark.textContent = "kept after a delete elsewhere";
+      mark.dataset.tip = `Deleted on another device that had not seen a reply written here, so it was kept (${note.revived.at})`;
+      tools.append(mark);
+    }
+    // Posted from two devices while they could not reach each other, and answered on the pull request since.
+    if ([note, ...(note.replies || [])].some((item) => (item.dupes || []).some((dupe) => dupe.kept))) {
+      const mark = document.createElement("span");
+      mark.className = "mark outdated";
+      mark.textContent = "posted twice";
+      mark.dataset.tip = "Sent from two devices while they were apart; the later copy was answered on the pull request, so it stays there";
       tools.append(mark);
     }
     if (note.outdated) {
@@ -9599,8 +9619,10 @@
   // not put there is listed as standing on this machine alone.
   async function drawDesks() {
     let told;
+    let held;
     try {
       told = await (await ask("desks", { cache: "no-store" })).json();
+      held = (await (await ask("peers", { cache: "no-store" })).json()).peers || {};
     } catch (error) {
       // The desk is not answering, which the comments already say.
       return;
@@ -9620,6 +9642,15 @@
         const href = isOnThisMachine ? `http://127.0.0.1:${desk.port}/` : desk.tailnet ? `${desk.tailnet}/` : null;
         const what = `${desk.refs.length ? desk.refs.join(", ") : "every branch ahead"}${href ? "" : ", on its machine alone"}`;
         return row((desk.root || "").split("/").pop() || `:${desk.port}`, what, href, desk.port === told.port);
+      }),
+      // The reviews held with a host, and where each stands with it (see '/peers').
+      ...Object.entries(held).map(([name, standing]) => {
+        const what = standing.ok
+          ? `held with ${standing.url}, in step since ${standing.at}`
+          : "ok" in standing
+            ? `held with ${standing.url}, out of reach: ${standing.error}`
+            : `held with ${standing.url}, not reached yet`;
+        return row(name, what, null, false);
       }),
     );
   }

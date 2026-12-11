@@ -135,6 +135,24 @@ On a phone, a touch screen narrow one way or the other (upright or on its side),
 - Tapping a line number picks the line, tapping another line of the same file stretches the pick to it, and the bar that shows up along the foot of the screen opens the comment box on the lines picked.
 - A review being written folds to a bar along the foot of the screen, what it holds and **Submit review**. Its head unfolds it whole, and back folds it again.
 
+## Holding a review with a host
+
+A desk on a machine that stays up, any machine of the tailnet, holds reviews for the desks that attach them to it: the review is read and commented on there while the laptop is away, from a phone in the metro, and whatever either side writes reaches the other the next time they reach each other. Either side may go without the other for as long as it likes, and nothing written on either is lost.
+
+    python3 desk.py host --dir ~/src/repo                      # on the host: serve, go on the tailnet, print how to attach
+    python3 desk.py attach https://host.tailnet.ts.net/<path> <key> [refs ...]   # on the laptop, against the desk serving the review
+    python3 desk.py peers                                      # where each review held with a host stands
+    python3 desk.py detach feature                             # stop holding it there; both keep what they hold
+
+- **What the host reads.** A pull request served by its number is fetched there by its number, as here. A local branch is sent there as a git bundle over the desk's own connection, the work on disk included as a commit of its own, and sent again whenever it moves on: the host shows the code as it stood at the last sync. Only the commits the host lacks travel.
+- **When they sync.** The laptop does all the asking, so the host never has to reach it: at every write, and every few seconds otherwise. A host out of reach is left alone for a while and asked again. Where each review stands is listed in the settings and by `desk.py peers`.
+- **What travels.** Every thread of the review with its replies, its earlier wordings, its reactions, its standing on the pull request and the files it carries, which files have been read, and the threads of the chat opened under the review. A thread of the chat opened under a review held with no host, or under no review, stays where it was opened.
+- **Numbers.** Each desk numbers what it holds in its own sequence, so one thread may be `[58]` on the laptop and `[12]` on the phone. Every remark, reply and message carries an id of its own from the moment it is written, and a reference written on one side (`[58]`, `#150`) reaches the other as that desk's own number, as it reaches the pull request as a link. A reference to something the other side does not hold stays as it was written there.
+- **Two sides writing apart.** Both sides' replies and messages are all kept, in the order they were written. Two rewordings of one remark keep both in its history, the later shown. Resolving against reopening, the later wins. The order of writes is read on a hybrid clock, so two machines whose clocks disagree still agree on it. A deletion takes only what the deleting side had seen: a thread deleted on one side while the other answered it comes back, open, marked "kept after a delete elsewhere".
+- **The pull request.** Either side sends and brings back, as a desk alone does. What two sides each sent while apart is noticed when they meet again: the earlier post stands and the later one is taken off the pull request, unless somebody answered it there, in which case both stay and the thread says "posted twice". A comment brought back from the pull request by both sides is held once.
+- **A resident.** Any agent left running on the host, Claude, Codex, Gemini or another, can keep watch over the chat of the reviews held there, so a question asked from a phone in the metro gets an answer before the laptop is back. It watches the chat alone, `desk.py --as <name> watch --chat`, which wakes it on a thread opened, a thread it has spoken in, and a message naming it, and never on the threads of the diff. `SKILL.md` tells it the rest: where the code of each review is, and what a resident leaves to the reader's own agents. Keeping it running is its harness's affair, a `tmux` session being the plain way: start the agent in one on the host and ask it to keep watch as the resident of this desk under a name of its own.
+- **Who may attach.** The host answers another desk only with the key it prints, kept in `peer.key` beside its log, on top of the tailnet's own reach. A host with nothing attached yet shows a page saying so, which opens the review once one arrives.
+
 ## Where things live
 
 State is `~/.claude/diff-desk/`, overridden with `DIFF_DESK_HOME`; the port is `DIFF_DESK_PORT`. What comments carry is kept in `media/` beside the log, one file named by the digest of what it holds, and stays there when a comment goes: nothing another comment, or an earlier wording of one, still names can vanish under it. One log holds every review the desk has served, each comment recording which pull request it was sent to, so posting, resolving or syncing one review never reaches another's comments.
@@ -147,10 +165,11 @@ A local branch is the pull request opened from where it is pushed, the owner and
 
 | file | what it is |
 | --- | --- |
-| `desk.py` | the entry point: `serve`, `stop`, `watch`, `comments`, `remark`, `reply`, `edit`, `resolve`, `bind`, `publish`, `sync`, `chat`, `say`, `refs` |
+| `desk.py` | the entry point: `serve`, `stop`, `watch`, `comments`, `remark`, `reply`, `edit`, `resolve`, `bind`, `publish`, `sync`, `chat`, `say`, `refs`, `host`, `attach`, `peers`, `detach` |
 | `gen_diff_data.py` | turns a git range into the payload a page renders: hunks, digests, pull request threads |
 | `serve_diff.py` | the local server: the page, rescans, file slices, comments, resolutions, pull request posts |
 | `semantic.py` | the semantic view: Python statements matched across the old and new files, laid out in two columns |
+| `peer.py` | a review held by two desks: uids, the hybrid clock, the merge of two copies, references between desks, bundles |
 | `diff_desk_template.html` | the page itself, with `__DIFF_DATA__` and `__BUILD__` substituted at build time |
 | `SKILL.md` | how an agent drives all of the above |
 
