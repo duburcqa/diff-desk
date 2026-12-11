@@ -6,6 +6,7 @@ engine is skipped, never silently dropped from the run.
 
 import base64
 import json
+import math
 import os
 import pathlib
 import re
@@ -3587,13 +3588,28 @@ def test_long_lines_wrap_under_their_indentation_once_asked(page):
       window.scrollTo(0, row.getBoundingClientRect().top + window.scrollY - bar);
     }""")
     held = anchor.bounding_box()["y"]
+    # How wide the long line is laid out on one line, which says how many lines it cannot wrap into fewer than, whatever
+    # the fonts of the machine make of it.
+    unwrapped = page.locator("td.code[data-long]").evaluate("""(code) => {
+      const range = document.createRange();
+      range.selectNodeContents(code);
+      return range.getBoundingClientRect().width;
+    }""")
     flip(page, "wrap")
     page.wait_for_selector("body.wrap")
     assert page.evaluate(overflow) <= 0
     assert abs(anchor.bounding_box()["y"] - held) <= 1
     # It wraps onto lines that hang two columns under its indentation, its first line starting where it always did.
     long = page.locator("td.code[data-long]")
-    assert long.bounding_box()["height"] > 3 * page.locator("td.code").first.bounding_box()["height"]
+    across = long.evaluate("(code) => code.clientWidth")
+    assert unwrapped > 2 * across
+    # The lines it was laid out on, one box of its text each, however tall a line of these fonts is.
+    lines = long.evaluate("""(code) => {
+      const range = document.createRange();
+      range.selectNodeContents(code);
+      return new Set([...range.getClientRects()].map((box) => Math.round(box.top))).size;
+    }""")
+    assert lines >= math.ceil(unwrapped / across)
     lead, padding, indent = long.evaluate("""(code) => {
       const style = getComputedStyle(code);
       const lead = Number(code.style.getPropertyValue('--lead'));
