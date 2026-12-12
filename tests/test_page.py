@@ -6672,3 +6672,33 @@ def test_a_status_column_beside_a_phone_page_holds_none_of_its_controls(phone):
         phone.locator(view).tap()
         settle(phone)
         assert phone.evaluate(reach) <= 0, view
+
+
+def test_a_report_of_words_is_drawn_in_the_scheme_of_the_page(page, desk, tmp_path):
+    # In the dark, where a frame showing the file as plain text drew it white on white.
+    page.emulate_media(color_scheme="dark")
+    report = tmp_path / "draft.md"
+    report.write_text("# Description\n\nSolvers are **registered** by their own declaration.\n")
+    opened = desk.post("/chat", {"title": "The draft", "text": "a draft to read"}, agent=AGENT)
+    thread = opened["thread"]
+    pinning = {"thread": thread, "text": f"Draft pinned ({report}).", "report": str(report)}
+    pinned = desk.post("/chat", pinning, agent=AGENT)["id"]
+    page.evaluate("() => loadNotes()")
+    page.locator("#chatopen").click()
+    page.locator(f".chat .topic[data-thread='{thread}']").click()
+    message = page.locator(f".chat .msg[data-id='{pinned}']")
+    message.wait_for()
+    # Under its message, it is shown as any file of words its message names, read in place there.
+    message.locator(".previews .card .readall").wait_for()
+    assert message.locator(".reportcard").count() == 0
+    # Opened from under the thread, the page draws it, as the markdown it is, in the colours of the page.
+    page.locator("#chatreports .reportchip").click()
+    text = page.locator("#chatviewtext")
+    heading = text.locator(".heading.h1")
+    heading.wait_for()
+    assert not page.locator("#chatviewframe").is_visible()
+    assert heading.inner_text() == "Description"
+    assert text.locator("strong").inner_text() == "registered"
+    ground = page.locator("#chatviewer").evaluate("(viewer) => getComputedStyle(viewer).backgroundColor")
+    assert heading.evaluate("(said) => getComputedStyle(said).color") != ground
+    page.locator("#chatviewclose").click()
