@@ -3529,7 +3529,13 @@
           continue;
         }
         const text = written(words.appendChild(spoke()), message.text);
-        if (message.report) {
+        // A message pinning a page is shown by the report's card alone, its links being the page's own files. One
+        // pinning words or code on disk shows the file under it as any message naming one does, read in place, and
+        // keeps the report's card only where its words name no such file.
+        const isReadReport = Boolean(message.report && message.report.key) && IS_READ.test(message.report.source);
+        const named = message.named || {};
+        const labels = message.report && !isReadReport ? new Map() : previews(words, text, message.text, named, message.id);
+        if (message.report && !labels.has(message.report.source)) {
           const open = words.appendChild(document.createElement("button"));
           open.type = "button";
           open.className = "reportcard";
@@ -3538,9 +3544,6 @@
           open.addEventListener("click", () => openReport(message));
         }
         shown(words, message.images);
-        // A message pinning a report is shown by the report's card alone, its links being the report's own files.
-        const named = message.named || {};
-        const labels = message.report ? new Map() : previews(words, text, message.text, named, message.id);
         linkDisk(text, named);
         // A link shown under the message reads as the label its preview carries, the whole of it said when pointed at.
         // One the message wrote as words of its own keeps them.
@@ -3910,10 +3913,12 @@
   const READ_MOST = 1 << 20;
   // A file of code or words read from the desk as it stands and drawn whole: markdown as it reads, anything else as it
   // is written, coloured where its kind is known. Nothing, said why, where it cannot be read.
-  async function wholeOf(path) {
+  // A file read whole, from the desk at the address given: by its path, or through the key of a report pinned in the
+  // chat (see '/report').
+  async function wholeOf(path, where = `file?path=${encodeURIComponent(path)}`) {
     let text;
     try {
-      const answer = await ask(`file?path=${encodeURIComponent(path)}`, { cache: "no-store" });
+      const answer = await ask(where, { cache: "no-store" });
       if (!answer.ok) throw new Error(`the desk answered ${answer.status}`);
       text = await answer.text();
     } catch (error) {
@@ -4081,7 +4086,7 @@
   // A report shown in place of the chat, filling it, with the way back above it. One on disk is read through the key
   // it was pinned under, from an origin of its own (see '/report'), and runs in a sandbox, as one on the web does in
   // its own.
-  function openReport(message) {
+  async function openReport(message) {
     // Pinned on another desk, whose file this one cannot open: its card names where it is.
     if (message.report.elsewhere) return;
     const { source, key } = message.report;
@@ -4094,7 +4099,12 @@
     drawChat();
     const isPage = !key || /\.(?:html?|svg)$/i.test(source);
     const src = key ? `report/${key}/${encodeURIComponent(source.split("/").pop())}` : source;
-    showInViewer(src, reportName(message.report), isPage ? `allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms${key ? "" : " allow-same-origin"}` : null);
+    // Words and code on disk are drawn by the page, in its own scheme: a frame shows them as plain text, black on white
+    // or, in a dark scheme, white on the white the frame is given for pages.
+    const isRead = Boolean(key) && IS_READ.test(source);
+    const whole = isRead ? await wholeOf(source, src) : null;
+    if (isRead && !whole) return;
+    showInViewer(src, reportName(message.report), isPage ? `allow-scripts allow-popups allow-popups-to-escape-sandbox allow-forms${key ? "" : " allow-same-origin"}` : null, whole);
   }
 
   // Shows a report or a file in place of the chat, closed by its own button or a phone's back. A file opened from
