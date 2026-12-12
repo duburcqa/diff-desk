@@ -3821,6 +3821,14 @@ def test_a_phone_reaches_the_latest_message_of_a_thread_in_one_tap(phone, desk):
     phone.locator("#chatsay").wait_for()
     phone.wait_for_function(f"() => ({below})() < 2")
     phone.locator("#chatfoot").wait_for(state="hidden")
+    # Scrolled gently back and forth near the foot, the box changes once each way rather than at every move, and the
+    # messages stay where the reader put them.
+    for distance, is_shown in ((40, True), (70, False), (40, False), (10, True), (40, True)):
+        phone.evaluate(
+            f"() => {{ const rows = {rows}; rows.scrollTop = rows.scrollHeight - rows.clientHeight - {distance}; }}"
+        )
+        phone.locator("#chatsay").wait_for(state="visible" if is_shown else "hidden")
+        assert round(phone.evaluate(below)) == distance
 
 
 def test_a_phone_leaves_a_chat_thread_the_way_it_leaves_a_screen(phone, desk):
