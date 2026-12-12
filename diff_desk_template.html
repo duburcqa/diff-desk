@@ -20,6 +20,9 @@
        the phone's layout keeps its boxes clear of. */
     --safe-left: env(safe-area-inset-left, 0px);
     --safe-right: env(safe-area-inset-right, 0px);
+    /* What the bars along the foot keep of the room at the foot of the screen: clear of its rounded corners, the rest of
+       it given to them, since kept whole it was a band of nothing under them. */
+    --safe-bottom: max(0px, calc(env(safe-area-inset-bottom, 0px) - 20px));
     --ground: #f6f7f9;
     --surface: #ffffff;
     --surface-sunk: #f0f2f6;
@@ -1735,6 +1738,8 @@
   .chat .say .actions { display: flex; align-items: stretch; gap: 8px; }
   .chat .say .status { color: var(--muted); font-size: 11.5px; }
   .chat .say .status:empty { display: none; }
+  /* Up a thread on a touch screen, the box gives its room to the messages, back at the foot (see sayFoot). */
+  .chat[data-away="true"] .say { display: none; }
   .chat .empty { padding: 24px 8px; }
 
   /* The bar of a phone, along the foot of the screen where the thumb rests: the screens it switches between and the
@@ -1857,7 +1862,7 @@
       border-radius: 10px;
       box-shadow: var(--shadow);
     }
-    body:has(#filetabs:not([hidden])):not(.chat-open) .selbar:not([hidden]) { bottom: calc(44px + env(safe-area-inset-bottom)); }
+    body:has(#filetabs:not([hidden])):not(.chat-open) .selbar:not([hidden]) { bottom: calc(44px + var(--safe-bottom)); }
     .selbar .what { flex: 1; min-width: 0; font-size: 13px; color: var(--muted); }
     .selbar button { min-height: 36px; padding: 0 12px; font-size: 14px; }
     /* A list of what can be done, rising from the foot of the screen: the rest of the bar from the dock, the rest of a
@@ -2063,7 +2068,7 @@
       z-index: 49;
       display: flex;
       flex-direction: column;
-      padding-bottom: env(safe-area-inset-bottom);
+      padding-bottom: var(--safe-bottom);
       background: var(--surface);
     }
     .tabbar .filetabs:not([hidden]) { height: 36px; border-top: 1px solid var(--rule); }
@@ -2071,7 +2076,7 @@
        phone keeps at its foot, drawn over the foot of the screen up and the box written in there. That room is kept
        by the screen itself instead. */
     .tabbar:not(:has(> :not([hidden]))), html[data-keyboard="true"] .tabbar { display: none; }
-    html:not([data-keyboard="true"]) body.chat-open:not(:has(.tabbar > :not([hidden]))) .chat .say { padding-bottom: calc(8px + env(safe-area-inset-bottom)); }
+    html:not([data-keyboard="true"]) body.chat-open:not(:has(.tabbar > :not([hidden]))) :is(.chat .say, .chat[data-away="true"] .reports) { padding-bottom: max(8px, var(--safe-bottom)); }
     aside, .log[data-open="true"] { padding-bottom: env(safe-area-inset-bottom); }
     .tabbar .ftab[data-current="true"] { box-shadow: inset 0 2px 0 var(--accent); }
     /* The chat read on a phone, held at arm's length: every size of it a step larger than on a desk. */
@@ -3605,6 +3610,7 @@
     }
     chat.drawnThread = null;
     els.chatfoot.hidden = true;
+    els.chat.dataset.away = "false";
     if (isNew) return;
     const listed = [...threads.values()].sort((first, second) => second.at(-1).id - first.at(-1).id);
     // The first entry of the list opens a new thread, where a phone looks for it: it has no head to hold a button.
@@ -4167,6 +4173,7 @@
     if (!answered) chat.answering = null;
     els.chatanswering.hidden = !answered;
     if (answered) els.chatanswerwhat.textContent = `Answering ${spokenBy(answered.who)} #${answered.id}: ${outline(answered.text)}`;
+    sayFoot();
   }
 
   // A capsule taken out on a touch screen goes away at the next tap anywhere else, as a menu does: its '...' is gone
@@ -4176,10 +4183,23 @@
   }
 
   // The way down to the latest message, offered while the reader stands more than half a screen above it in a thread.
+  // On a touch screen the box to write in leaves while the reader is up the thread, unless it holds something or is
+  // being written in, and comes back at its foot.
   function sayFoot() {
     const rows = els.chatrows;
-    const isAbove = rows.scrollHeight - rows.scrollTop - rows.clientHeight > rows.clientHeight / 2;
-    els.chatfoot.hidden = !(isAbove && typeof chat.open === "number");
+    const below = rows.scrollHeight - rows.scrollTop - rows.clientHeight;
+    const isThread = typeof chat.open === "number";
+    els.chatfoot.hidden = !(below > rows.clientHeight / 2 && isThread);
+    const isWriting = document.activeElement === els.chattext || els.chattext.value.trim() !== "" || chat.answering !== null || els.chatsay.querySelector(".carrying > *") !== null;
+    const isAway = isThread && below > 40 && !isWriting && matchMedia("(pointer: coarse)").matches;
+    const wasAway = els.chat.dataset.away === "true";
+    if (isAway === wasAway) return;
+    // The rows grow by the box as it leaves and shrink as it comes back, which keeps the reader where they stand now:
+    // a place held from before, such as the foot, would pull them away from it.
+    const isBack = !isAway && below <= 40;
+    chat.place = isBack ? { atFoot: true } : chatPlace();
+    els.chat.dataset.away = String(isAway);
+    holdChatPlace();
   }
   els.chatrows.addEventListener("scroll", sayFoot, { passive: true });
   els.chatfoot.addEventListener("click", () => {
