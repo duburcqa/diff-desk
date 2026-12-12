@@ -16,8 +16,9 @@
      left to the browser's light parts showed its scrollbar as a dark knob lost on a dark ground. */
   :root {
     color-scheme: light;
-    /* What the screen keeps for itself along each side, a foldable's status column or a notch turned sideways, which
-       the phone's layout keeps its boxes clear of. */
+    /* What the screen keeps for itself along its top and each side, a status bar, a foldable's status column or a notch
+       turned sideways, which the phone's layout keeps its boxes clear of. */
+    --safe-top: env(safe-area-inset-top, 0px);
     --safe-left: env(safe-area-inset-left, 0px);
     --safe-right: env(safe-area-inset-right, 0px);
     --ground: #f6f7f9;
@@ -359,9 +360,11 @@
   #goback:disabled { color: var(--faint); cursor: default; }
   #goback:disabled svg { opacity: 0.4; }
   #goto.lost { border-color: var(--del-ink); color: var(--del-ink); }
-  /* As wide as its branches, up to the bar's own width, past which it scrolls on its own: a row wider than the screen
-     widens the page, and a phone then zooms the whole page out to show it, every line of code with it. */
-  .tabs { flex: none; max-width: 100%; overflow-x: auto; scrollbar-width: thin; }
+  /* Beside Source on the bar's first line, as wide as its branches up to the room that line leaves, past which it
+     scrolls on its own. Counted as wide as a few branches, or as its own when narrower, when the bar decides what goes
+     on its first line, so a long row of branches never takes a line of its own nor a few of them more than they need. Wider than the screen, it would widen the
+     page, and a phone would zoom the whole page out to show it, every line of code with it. */
+  .tabs { flex: 1 1 auto; width: 320px; min-width: 0; max-width: max-content; overflow-x: auto; scrollbar-width: thin; }
   .tab { flex: none; white-space: nowrap; }
   .toggle[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
   select:focus-visible, .toggle:focus-visible, input:focus-visible, .tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -1765,8 +1768,11 @@
     /* What shows beside the page, under a status column, is dark in either theme, as the white of its clock needs. */
     html { background: #11141a; }
     header { position: static; padding: 6px 8px; gap: 6px; }
-    /* Swiped across, as every row of a phone is. */
-    .tabs { scrollbar-width: none; }
+    /* The bar holds no line of its own on a phone: what is being reviewed, its branch and its commit, is picked from the
+       dock's '...', and the bar stands only to offer a refresh, and to carry the progress of a collect along its foot.
+       Every line it took was a line of code fewer. */
+    header > :not(#loading, #moved:not(:disabled)) { display: none; }
+    header:not(:has(> #moved:not(:disabled))) { padding: 0; border-bottom: 0; }
     /* What the dock and its sheet do, the bar does not do again: it keeps what is being reviewed. */
     header .tally, header .jumps, header > .steps, header .search, #settingsopen, #logopen, #chatopen, #moved:disabled { display: none; }
     #scope { flex: 1 1 0; min-width: 0; max-width: none; }
@@ -1781,11 +1787,39 @@
       z-index: 47;
       display: flex;
       flex-direction: column;
-      padding-top: env(safe-area-inset-top);
+      padding-top: var(--safe-top);
       background: var(--surface);
       border-bottom: 1px solid var(--rule);
     }
     .dock .icons { display: grid; grid-template-columns: repeat(4, 1fr); height: 40px; }
+    /* A status bar tall enough to hold the dock, a foldable's opened flat (see 'statusBand'): its two rows stand in it
+       side by side, at its foot, clear of the clock and the status at its right, as an app of the phone's own stands
+       there, and the code starts right under it. */
+    html.status-band .dock { flex-direction: row; align-items: flex-end; padding-top: calc(var(--safe-top) - 40px); }
+    html.status-band .dock .icons { flex: 4 1 0; }
+    html.status-band .dock .viewbar { flex: 5 1 0; height: 40px; border-top: 0; }
+    /* On a foldable, the dock takes the look of the phone's own apps: each of its rows is a capsule of glass floating
+       over the page, which runs on under them, rather than a bar across the screen. */
+    html.duo .dock { gap: 6px; padding: calc(var(--safe-top) + 4px) 8px 6px; background: transparent; border-bottom: 0; }
+    html.duo.status-band .dock { padding-top: calc(var(--safe-top) - 44px); padding-right: 130px; }
+    html.duo .dock .icons, html.duo .dock .viewbar {
+      height: 40px;
+      overflow: hidden;
+      background: color-mix(in srgb, var(--surface) 72%, transparent);
+      border: 1px solid color-mix(in srgb, var(--rule-strong) 70%, transparent);
+      border-radius: 999px;
+      -webkit-backdrop-filter: blur(14px) saturate(1.3);
+      backdrop-filter: blur(14px) saturate(1.3);
+    }
+    html.duo .dock .icons button[aria-pressed="true"] { margin: 4px; border-radius: 999px; background: var(--accent-soft); box-shadow: none; }
+    /* Closed, with the column beside its clock taken back (see 'coverColumn'): the page stands left of the column, and
+       the dock in it, its rows stacked into upright capsules under the clock, as the phone's own apps stand there. */
+    html.cover-column { --safe-right: var(--cover-column); }
+    html.cover-column .dock { left: auto; right: 0; top: 170px; width: var(--cover-column); flex-direction: column; padding: 0 8px; }
+    html.cover-column .dock .icons { grid-template-columns: none; grid-auto-rows: 44px; height: auto; }
+    html.cover-column .dock .viewbar { height: auto; }
+    html.cover-column .dock .viewbar .tools { grid-template-columns: none; grid-auto-rows: 44px; }
+    html.cover-column .dock .viewbar::after { display: none; }
     .dock .viewbar { position: relative; display: flex; height: 36px; border-top: 1px solid var(--rule); }
     .dock .viewbar .tools { display: grid; flex: 1; grid-template-columns: repeat(5, 1fr); }
     .dock .viewbar::after {
@@ -2205,6 +2239,7 @@
       <button class="setting sub" id="hidedeleted" aria-pressed="false" disabled><span class="what">Fold deleted code<small>Every block of deleted code behind a bar, to read what the branch keeps</small></span><i class="switch" aria-hidden="true"></i></button>
       <button class="setting" id="wrap" aria-pressed="false"><span class="what">Wrap long lines<small>A line wider than the file wraps under its own indentation, rather than the file scrolling sideways</small></span><i class="switch" aria-hidden="true"></i></button>
       <button class="setting" id="hidedone" aria-pressed="false"><span class="what">Hide reviewed files<small>The files marked reviewed leave the page</small></span><i class="switch" aria-hidden="true"></i></button>
+      <button class="setting" id="covercolumn" aria-pressed="false" hidden><span class="what">Dock beside the clock<small>Closed, the dock stands in the column beside the clock and the code takes the rest of the screen. Taps there are passed to the dock by the page itself, so switch it off if one goes astray</small></span><i class="switch" aria-hidden="true"></i></button>
     </section>
     <section class="group"><h3>Comments</h3>
       <button class="setting" id="hideclosed" aria-pressed="false"><span class="what">Hide resolved comments<small>The threads already resolved leave the page. One holding something unread stays until it has been read and scrolled past</small></span><i class="switch" aria-hidden="true"></i></button>
@@ -2431,7 +2466,7 @@
   let heard = {};
 
   const els = {};
-  for (const id of ["tabs", "scope", "q", "ctx", "settingsopen", "settings", "settingtip", "semantic", "hidedeleted", "wrap", "hidedone", "hidefiles", "hideclosed", "filelist", "main", "tplus", "tminus", "pfill", "ptext", "pback", "pnext", "cback", "cnext", "authors", "authorsrow", "sentfilter", "onlyunread", "reactnow", "tray", "unsent", "unsentcount", "unsentlist", "traycount", "traylist", "traynote", "traysend", "traydrop", "tograb", "togh", "ghlabel", "trayresult", "logopen", "goback", "foldreviewed", "log", "logcount", "logrows", "logsort", "logretry", "logbind", "logsend", "logsync", "logclose", "logresult", "showfiles", "source", "sourceopen", "srcdir", "srcbase", "srcfilter", "srcrefs", "srcpulls", "srcscan", "srcstatus", "moved", "loading", "goto", "veil", "palette", "pq", "picks", "find", "fgrip", "fq", "fcount", "fprev", "fnext", "fclose", "fcase", "fword", "fregex", "fthreads", "toast", "toastwhere", "toastsaid", "toastmark", "logdot", "chatopen", "chatdot", "chat", "chatgrip", "chatback", "chattitle", "chatcopy", "chatnew", "chatclose", "chatwho", "chatrows", "chatsay", "chatname", "chattext", "chatsend", "chatresult", "filesgrip", "railfold", "logmove", "logsize", "fchat", "chatbuttons", "dock", "dockfiles", "dockprev", "dockdone", "docknext", "docklog", "dockchat", "docklogdot", "dockchatdot", "selbar", "selwhat", "selcomment", "selclear", "turn", "dockmore", "sheet", "sheettitle", "sheetitems", "dockdiff", "filetabs", "chattabs", "logflip", "logmore", "docksettings", "tabbar", "trayhead", "chatanswering", "chatanswerwhat", "chatanswerdrop", "chatpins", "chatreports", "chatviewer", "chatviewtitle", "chatviewout", "chatviewclose", "chatviewframe", "deskslist", "chatfoot", "chatviewtext"]) {
+  for (const id of ["tabs", "scope", "q", "ctx", "settingsopen", "settings", "settingtip", "semantic", "hidedeleted", "wrap", "hidedone", "hidefiles", "hideclosed", "filelist", "main", "tplus", "tminus", "pfill", "ptext", "pback", "pnext", "cback", "cnext", "authors", "authorsrow", "sentfilter", "onlyunread", "reactnow", "tray", "unsent", "unsentcount", "unsentlist", "traycount", "traylist", "traynote", "traysend", "traydrop", "tograb", "togh", "ghlabel", "trayresult", "logopen", "goback", "foldreviewed", "log", "logcount", "logrows", "logsort", "logretry", "logbind", "logsend", "logsync", "logclose", "logresult", "showfiles", "source", "sourceopen", "srcdir", "srcbase", "srcfilter", "srcrefs", "srcpulls", "srcscan", "srcstatus", "moved", "loading", "goto", "veil", "palette", "pq", "picks", "find", "fgrip", "fq", "fcount", "fprev", "fnext", "fclose", "fcase", "fword", "fregex", "fthreads", "toast", "toastwhere", "toastsaid", "toastmark", "logdot", "chatopen", "chatdot", "chat", "chatgrip", "chatback", "chattitle", "chatcopy", "chatnew", "chatclose", "chatwho", "chatrows", "chatsay", "chatname", "chattext", "chatsend", "chatresult", "filesgrip", "railfold", "logmove", "logsize", "fchat", "chatbuttons", "dock", "dockfiles", "dockprev", "dockdone", "docknext", "docklog", "dockchat", "docklogdot", "dockchatdot", "selbar", "selwhat", "selcomment", "selclear", "turn", "dockmore", "sheet", "sheettitle", "sheetitems", "dockdiff", "filetabs", "chattabs", "logflip", "logmore", "docksettings", "tabbar", "trayhead", "chatanswering", "chatanswerwhat", "chatanswerdrop", "chatpins", "chatreports", "chatviewer", "chatviewtitle", "chatviewout", "chatviewclose", "chatviewframe", "deskslist", "chatfoot", "chatviewtext", "covercolumn"]) {
     els[id] = document.getElementById(id);
   }
 
@@ -2521,6 +2556,7 @@
       sentFilter,
       onlyUnread: els.onlyunread.getAttribute("aria-pressed") === "true",
       reactNow: reactNow(),
+      coverColumn: els.covercolumn.getAttribute("aria-pressed") === "true",
     };
     try {
       localStorage.setItem("diffdesk.choices", JSON.stringify(choices));
@@ -2567,6 +2603,7 @@
     els.wrap.setAttribute("aria-pressed", String(wrap));
     document.body.classList.toggle("wrap", wrap);
     els.reactnow.setAttribute("aria-pressed", String(choices.reactNow !== false));
+    els.covercolumn.setAttribute("aria-pressed", String(Boolean(choices.coverColumn)));
     // A phone opens on the diff, the file list being a screen of its own it is taken to when asked.
     const hideFiles = isPhone() || Boolean(choices.hideFiles);
     els.hidefiles.setAttribute("aria-pressed", String(hideFiles));
@@ -9209,6 +9246,20 @@
     });
   });
 
+  // The commits of the branch, picked from a list of their own on a phone, where the bar's box is out of sight.
+  const pickScope = () =>
+    openSheet(
+      "Commit",
+      [...els.scope.options].map((option) => [
+        option.textContent,
+        () => {
+          els.scope.value = option.value;
+          els.scope.dispatchEvent(new Event("change"));
+        },
+        option.value !== els.scope.value,
+      ]),
+    );
+
   els.scope.addEventListener("change", (event) => {
     state.scope = event.target.value;
     state.current = 0;
@@ -9356,6 +9407,11 @@
       if (on) for (const row of document.querySelectorAll("tr[data-shown]")) delete row.dataset.shown;
       keepChoices();
     });
+  });
+  els.covercolumn.addEventListener("click", () => {
+    els.covercolumn.setAttribute("aria-pressed", String(els.covercolumn.getAttribute("aria-pressed") !== "true"));
+    keepChoices();
+    coverColumn();
   });
   els.wrap.addEventListener("click", () => {
     const on = els.wrap.getAttribute("aria-pressed") !== "true";
@@ -9565,6 +9621,13 @@
       ["Back to where you were", goBack, !els.goback.disabled],
       ["Fold every reviewed file", foldReviewed],
       ["Refresh the diffs", () => els.moved.click(), !els.moved.disabled],
+      // What the bar picks on a desk, which a phone keeps here rather than on a line above the code.
+      ...[...els.tabs.querySelectorAll(".tab")].map((tab, index) => [
+        `Branch ${data.branches[index].blurb}`,
+        () => tab.click(),
+        index !== state.branch,
+      ]),
+      [`Commit: ${els.scope.selectedOptions[0]?.textContent || ""}`, pickScope, els.scope.options.length > 1],
       ["Branches and pull requests", () => els.sourceopen.click()],
     ]);
   });
@@ -10220,10 +10283,109 @@
     addEventListener("focusin", () => setTimeout(fitKeyboard, 350));
   }
 
+  // A foldable phone (the iPhone Duo, whose screen is reported as 466 by 678 open or closed), whose dock takes the
+  // phone's own look (see 'duo'). Opened flat and held upright, it gives the page a status bar 82pt tall, its clock
+  // and status at its right, and room for the dock beside them, where it is put (see 'status-band').
+  const statusBand = () => {
+    const probe = document.body.appendChild(document.createElement("div"));
+    probe.style.cssText = "position:fixed;top:0;left:0;width:0;height:var(--safe-top);visibility:hidden";
+    const tall = probe.getBoundingClientRect().height;
+    probe.remove();
+    const isDuo = Math.min(screen.width, screen.height) === 466 && Math.max(screen.width, screen.height) === 678;
+    document.documentElement.classList.toggle("duo", isDuo);
+    document.documentElement.classList.toggle("status-band", isDuo && tall >= 70);
+  };
+  addEventListener("resize", statusBand);
+  statusBand();
+
+  // The Duo closed keeps the right 84pt of its 466pt screen for its clock and status, and iOS lays a home screen app
+  // out on the 382pt left of it, reporting no inset: the page cannot reach the column. Asked to (Dock beside the
+  // clock), the page is laid out across the whole screen, and stands left of the column with its dock in it. iOS still
+  // treats the column as covered, which this undoes by hand:
+  // - it finds no element under a touch there, whose target is the root: a tap is matched to the dock under it (see
+  //   'coverTouch'), and left alone wherever iOS found the element itself, so nothing is pressed twice;
+  // - it lets the page pan sideways by the column's width, and holds it there: the pan is scrolled back;
+  // - it paints the color of a fixed box over the column: an empty box takes hits on that edge, which WebKit skips as
+  //   transparent, so it samples nothing.
+  // Opened, turned on its side, or switched off, the page goes back to the width iOS gives it.
+  const cover = { column: 0, guard: null, touch: null };
+  const coverViewport = document.querySelector('meta[name="viewport"]');
+  const coverColumn = () => {
+    const root = document.documentElement;
+    const isDuo = root.classList.contains("duo");
+    els.covercolumn.hidden = !isDuo;
+    const isWanted = isDuo && els.covercolumn.getAttribute("aria-pressed") === "true" && innerHeight > innerWidth;
+    // Taken, the page is laid out as wide as the screen: opened flat, the screen is wider than the page and shown
+    // scaled up, which is how an unfold reads.
+    const isOpened = cover.column > 0 && window.visualViewport && visualViewport.scale > 1.05;
+    const column = cover.column || screen.width - root.clientWidth;
+    const isColumn = column > 40 && column <= 120 && (cover.column > 0 || root.clientWidth < screen.width);
+    if (isWanted && isColumn && !isOpened) {
+      if (cover.column) return;
+      cover.column = column;
+      coverViewport.content = coverViewport.content.replace(/width=[^,]*/, `width=${screen.width}`);
+      root.style.setProperty("--cover-column", `${column}px`);
+      root.classList.add("cover-column");
+      cover.guard = document.body.appendChild(document.createElement("div"));
+      cover.guard.style.cssText = "position:fixed;top:0;bottom:0;right:0;width:8px;z-index:2147483647;pointer-events:auto";
+    } else if (cover.column) {
+      cover.column = 0;
+      coverViewport.content = coverViewport.content.replace(/width=[^,]*/, "width=device-width");
+      root.classList.remove("cover-column");
+      cover.guard.remove();
+      cover.guard = null;
+    }
+  };
+  // The element a touch in the column stands on, which iOS does not find: the page is shifted left by the column for
+  // one hit test, synchronously, so nothing is painted shifted.
+  const coverTarget = (x, y) => {
+    const root = document.documentElement;
+    root.style.setProperty("transform", `translateX(-${cover.column}px)`);
+    if (cover.guard) cover.guard.style.pointerEvents = "none";
+    try {
+      return document.elementFromPoint(x - cover.column, y);
+    } finally {
+      root.style.removeProperty("transform");
+      if (cover.guard) cover.guard.style.pointerEvents = "auto";
+    }
+  };
+  const coverTouch = (event) => {
+    if (!cover.column) return;
+    const [touch] = event.changedTouches;
+    if (event.type === "touchstart") {
+      const isLost = event.target === document.documentElement || event.target === document.body || event.target === cover.guard;
+      const isBeside = touch && touch.clientX >= document.documentElement.clientWidth - cover.column;
+      cover.touch = isLost && isBeside && event.touches.length === 1 ? { x: touch.clientX, y: touch.clientY, target: coverTarget(touch.clientX, touch.clientY) } : null;
+      return;
+    }
+    const held = cover.touch;
+    if (!held || !touch) return;
+    if (event.type === "touchmove") {
+      if (Math.hypot(touch.clientX - held.x, touch.clientY - held.y) > 10) cover.touch = null;
+      if (event.cancelable) event.preventDefault();
+      return;
+    }
+    cover.touch = null;
+    const pressed = held.target && held.target.closest("button, a, [role=button]");
+    if (event.type === "touchend" && pressed && els.dock.contains(pressed)) {
+      if (event.cancelable) event.preventDefault();
+      pressed.click();
+    }
+  };
+  for (const kind of ["touchstart", "touchmove", "touchend", "touchcancel"]) {
+    document.addEventListener(kind, coverTouch, { capture: true, passive: false });
+  }
+  addEventListener("scroll", () => {
+    if (cover.column && scrollX !== 0) scrollTo(0, scrollY);
+  });
+  addEventListener("resize", coverColumn);
+  if (window.visualViewport) visualViewport.addEventListener("resize", coverColumn);
+
   const measureHead = () => {
     const header = document.querySelector("header");
     const isHeld = getComputedStyle(header).position === "sticky";
-    const holder = isHeld ? header : els.dock.getClientRects().length ? els.dock : null;
+    const isBeside = document.documentElement.classList.contains("cover-column");
+    const holder = isHeld ? header : els.dock.getClientRects().length && !isBeside ? els.dock : null;
     const tall = holder ? Math.round(holder.getBoundingClientRect().height) : 0;
     document.documentElement.style.setProperty("--head", `${tall}px`);
     // And what stands along the foot of a phone's screen, the tabs, which the file list stops above.
@@ -10239,6 +10401,7 @@
   takeHeard();
   takeTucked();
   takeChoices();
+  coverColumn();
   takeDrafts();
   showSource();
   renderTabs();
