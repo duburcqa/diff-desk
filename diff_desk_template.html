@@ -152,6 +152,9 @@
 
   /* Measured from the header itself at runtime: it wraps at narrow widths, so no fixed value can be right. */
   :root { --head: 58px; }
+  /* Every size as the page sets it: Safari on a phone otherwise enlarges the text of wide blocks, and all of it once the
+     phone is turned on its side, which blows lines of code up past what a screen holds. */
+  :root { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   .status b { color: var(--add-ink); font-weight: 600; }
 
   header {
