@@ -16,8 +16,9 @@
      left to the browser's light parts showed its scrollbar as a dark knob lost on a dark ground. */
   :root {
     color-scheme: light;
-    /* What the screen keeps for itself along each side, a foldable's status column or a notch turned sideways, which
-       the phone's layout keeps its boxes clear of. */
+    /* What the screen keeps for itself along its top and each side, a status bar, a foldable's status column or a notch
+       turned sideways, which the phone's layout keeps its boxes clear of. */
+    --safe-top: env(safe-area-inset-top, 0px);
     --safe-left: env(safe-area-inset-left, 0px);
     --safe-right: env(safe-area-inset-right, 0px);
     --ground: #f6f7f9;
@@ -359,9 +360,11 @@
   #goback:disabled { color: var(--faint); cursor: default; }
   #goback:disabled svg { opacity: 0.4; }
   #goto.lost { border-color: var(--del-ink); color: var(--del-ink); }
-  /* As wide as its branches, up to the bar's own width, past which it scrolls on its own: a row wider than the screen
-     widens the page, and a phone then zooms the whole page out to show it, every line of code with it. */
-  .tabs { flex: none; max-width: 100%; overflow-x: auto; scrollbar-width: thin; }
+  /* Beside Source on the bar's first line, as wide as its branches up to the room that line leaves, past which it
+     scrolls on its own. Counted as wide as a few branches, or as its own when narrower, when the bar decides what goes
+     on its first line, so a long row of branches never takes a line of its own nor a few of them more than they need. Wider than the screen, it would widen the
+     page, and a phone would zoom the whole page out to show it, every line of code with it. */
+  .tabs { flex: 1 1 auto; width: 320px; min-width: 0; max-width: max-content; overflow-x: auto; scrollbar-width: thin; }
   .tab { flex: none; white-space: nowrap; }
   .toggle[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
   select:focus-visible, .toggle:focus-visible, input:focus-visible, .tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -1765,8 +1768,11 @@
     /* What shows beside the page, under a status column, is dark in either theme, as the white of its clock needs. */
     html { background: #11141a; }
     header { position: static; padding: 6px 8px; gap: 6px; }
-    /* Swiped across, as every row of a phone is. */
-    .tabs { scrollbar-width: none; }
+    /* The bar holds no line of its own on a phone: what is being reviewed, its branch and its commit, is picked from the
+       dock's '...', and the bar stands only to offer a refresh, and to carry the progress of a collect along its foot.
+       Every line it took was a line of code fewer. */
+    header > :not(#loading, #moved:not(:disabled)) { display: none; }
+    header:not(:has(> #moved:not(:disabled))) { padding: 0; border-bottom: 0; }
     /* What the dock and its sheet do, the bar does not do again: it keeps what is being reviewed. */
     header .tally, header .jumps, header > .steps, header .search, #settingsopen, #logopen, #chatopen, #moved:disabled { display: none; }
     #scope { flex: 1 1 0; min-width: 0; max-width: none; }
@@ -1781,11 +1787,31 @@
       z-index: 47;
       display: flex;
       flex-direction: column;
-      padding-top: env(safe-area-inset-top);
+      padding-top: var(--safe-top);
       background: var(--surface);
       border-bottom: 1px solid var(--rule);
     }
     .dock .icons { display: grid; grid-template-columns: repeat(4, 1fr); height: 40px; }
+    /* A status bar tall enough to hold the dock, a foldable's opened flat (see 'statusBand'): its two rows stand in it
+       side by side, at its foot, clear of the clock and the status at its right, as an app of the phone's own stands
+       there, and the code starts right under it. */
+    html.status-band .dock { flex-direction: row; align-items: flex-end; padding-top: calc(var(--safe-top) - 40px); }
+    html.status-band .dock .icons { flex: 4 1 0; }
+    html.status-band .dock .viewbar { flex: 5 1 0; height: 40px; border-top: 0; }
+    /* On a foldable, the dock takes the look of the phone's own apps: each of its rows is a capsule of glass floating
+       over the page, which runs on under them, rather than a bar across the screen. */
+    html.duo .dock { gap: 6px; padding: calc(var(--safe-top) + 4px) 8px 6px; background: transparent; border-bottom: 0; }
+    html.duo.status-band .dock { padding-top: calc(var(--safe-top) - 44px); padding-right: 130px; }
+    html.duo .dock .icons, html.duo .dock .viewbar {
+      height: 40px;
+      overflow: hidden;
+      background: color-mix(in srgb, var(--surface) 72%, transparent);
+      border: 1px solid color-mix(in srgb, var(--rule-strong) 70%, transparent);
+      border-radius: 999px;
+      -webkit-backdrop-filter: blur(14px) saturate(1.3);
+      backdrop-filter: blur(14px) saturate(1.3);
+    }
+    html.duo .dock .icons button[aria-pressed="true"] { margin: 4px; border-radius: 999px; background: var(--accent-soft); box-shadow: none; }
     .dock .viewbar { position: relative; display: flex; height: 36px; border-top: 1px solid var(--rule); }
     .dock .viewbar .tools { display: grid; flex: 1; grid-template-columns: repeat(5, 1fr); }
     .dock .viewbar::after {
@@ -9209,6 +9235,20 @@
     });
   });
 
+  // The commits of the branch, picked from a list of their own on a phone, where the bar's box is out of sight.
+  const pickScope = () =>
+    openSheet(
+      "Commit",
+      [...els.scope.options].map((option) => [
+        option.textContent,
+        () => {
+          els.scope.value = option.value;
+          els.scope.dispatchEvent(new Event("change"));
+        },
+        option.value !== els.scope.value,
+      ]),
+    );
+
   els.scope.addEventListener("change", (event) => {
     state.scope = event.target.value;
     state.current = 0;
@@ -9565,6 +9605,13 @@
       ["Back to where you were", goBack, !els.goback.disabled],
       ["Fold every reviewed file", foldReviewed],
       ["Refresh the diffs", () => els.moved.click(), !els.moved.disabled],
+      // What the bar picks on a desk, which a phone keeps here rather than on a line above the code.
+      ...[...els.tabs.querySelectorAll(".tab")].map((tab, index) => [
+        `Branch ${data.branches[index].blurb}`,
+        () => tab.click(),
+        index !== state.branch,
+      ]),
+      [`Commit: ${els.scope.selectedOptions[0]?.textContent || ""}`, pickScope, els.scope.options.length > 1],
       ["Branches and pull requests", () => els.sourceopen.click()],
     ]);
   });
@@ -10219,6 +10266,21 @@
     // And once the keyboard has settled, which some versions report only after their last resize.
     addEventListener("focusin", () => setTimeout(fitKeyboard, 350));
   }
+
+  // A foldable phone (the iPhone Duo, whose screen is reported as 466 by 678 open or closed), whose dock takes the
+  // phone's own look (see 'duo'). Opened flat and held upright, it gives the page a status bar 82pt tall, its clock
+  // and status at its right, and room for the dock beside them, where it is put (see 'status-band').
+  const statusBand = () => {
+    const probe = document.body.appendChild(document.createElement("div"));
+    probe.style.cssText = "position:fixed;top:0;left:0;width:0;height:var(--safe-top);visibility:hidden";
+    const tall = probe.getBoundingClientRect().height;
+    probe.remove();
+    const isDuo = Math.min(screen.width, screen.height) === 466 && Math.max(screen.width, screen.height) === 678;
+    document.documentElement.classList.toggle("duo", isDuo);
+    document.documentElement.classList.toggle("status-band", isDuo && tall >= 70);
+  };
+  addEventListener("resize", statusBand);
+  statusBand();
 
   const measureHead = () => {
     const header = document.querySelector("header");

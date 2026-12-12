@@ -6636,8 +6636,40 @@ def test_many_branches_scroll_in_their_row_rather_than_widen_a_phone_page(phone)
     })""")
     # A page wider than the screen is zoomed out whole by a phone's browser, to show what overflows.
     assert widths["page"] <= 0
-    assert widths["edge"] <= 0
-    assert widths["tabs"] > 0
+    # The bar takes no line above the code: the branches and the commit are picked from the dock (see
+    # test_a_phone_picks_its_commit_from_the_dock).
+    assert not phone.locator("#sourceopen").is_visible()
+    assert not phone.locator("#tabs").is_visible()
+
+
+def test_a_phone_picks_its_commit_from_the_dock(phone):
+    assert not phone.locator("#scope").is_visible()
+    phone.tap("#dockmore")
+    phone.locator("#sheetitems button", has_text="Commit: ").tap()
+    commits = phone.locator("#sheetitems button")
+    commits.last.wait_for()
+    commits.last.tap()
+    assert phone.evaluate("() => document.getElementById('scope').value") == str(commits.count() - 2)
+
+
+def test_many_branches_share_the_first_line_of_the_bar_with_source(page):
+    page.set_viewport_size({"width": 1250, "height": 900})
+    page.evaluate("""() => {
+      const tabs = document.getElementById('tabs');
+      for (let at = 0; at < 12; at += 1) {
+        const tab = Object.assign(document.createElement('button'), { className: 'tab' });
+        tab.textContent = `branch-with-a-long-name-${at}`;
+        tabs.append(tab);
+      }
+    }""")
+    settle(page)
+    source, tabs = page.locator("#sourceopen").bounding_box(), page.locator("#tabs").bounding_box()
+    assert abs(source["y"] + source["height"] / 2 - (tabs["y"] + tabs["height"] / 2)) <= 2
+    # Wide enough for a few branches, and scrolling past them.
+    assert tabs["width"] >= 300
+    assert page.evaluate(
+        "() => document.getElementById('tabs').scrollWidth > document.getElementById('tabs').clientWidth"
+    )
 
 
 @pytest.mark.parametrize(("width", "height", "is_phone"), [(669, 869, True), (744, 1133, False)])
@@ -6672,3 +6704,28 @@ def test_a_status_column_beside_a_phone_page_holds_none_of_its_controls(phone):
         phone.locator(view).tap()
         settle(phone)
         assert phone.evaluate(reach) <= 0, view
+
+
+@pytest.mark.parametrize(("screen", "is_band"), [((466, 678), True), ((669, 869), False)])
+def test_a_foldable_status_bar_holds_the_views_of_the_dock(browser, desk, screen, is_band):
+    context = browser.new_context(
+        viewport={"width": 669, "height": 869}, screen={"width": screen[0], "height": screen[1]}, has_touch=True
+    )
+    opened = context.new_page()
+    try:
+        opened.goto(f"{desk.url}/", wait_until="load")
+        opened.wait_for_selector("section.file")
+        # The status bar a foldable opened flat gives a home screen app, 82pt tall with its clock at its right.
+        opened.evaluate("() => document.documentElement.style.setProperty('--safe-top', '82px')")
+        opened.evaluate("() => dispatchEvent(new Event('resize'))")
+        settle(opened)
+        # The foldable's views and tools stand at the foot of its status bar, clear of its clock. Any other phone keeps
+        # them under its status bar, whose clock and camera stand elsewhere.
+        for row in ("#dock .icons", "#dock .viewbar"):
+            held = opened.locator(row).bounding_box()
+            assert (held["y"] + held["height"] <= 82.5) == is_band
+            if is_band:
+                assert held["y"] >= 30
+                assert held["x"] + held["width"] <= 669 - 130
+    finally:
+        context.close()
