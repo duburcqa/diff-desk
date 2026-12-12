@@ -6638,6 +6638,30 @@ def test_many_branches_scroll_in_their_row_rather_than_widen_a_phone_page(phone)
     assert widths["page"] <= 0
     assert widths["edge"] <= 0
     assert widths["tabs"] > 0
+    # Beside Source and the commit, rather than on a line of their own.
+    middles = [phone.locator(at).bounding_box() for at in ("#sourceopen", "#tabs", "#scope")]
+    middles = [box["y"] + box["height"] / 2 for box in middles]
+    assert max(middles) - min(middles) <= 2
+
+
+def test_many_branches_share_the_first_line_of_the_bar_with_source(page):
+    page.set_viewport_size({"width": 1250, "height": 900})
+    page.evaluate("""() => {
+      const tabs = document.getElementById('tabs');
+      for (let at = 0; at < 12; at += 1) {
+        const tab = Object.assign(document.createElement('button'), { className: 'tab' });
+        tab.textContent = `branch-with-a-long-name-${at}`;
+        tabs.append(tab);
+      }
+    }""")
+    settle(page)
+    source, tabs = page.locator("#sourceopen").bounding_box(), page.locator("#tabs").bounding_box()
+    assert abs(source["y"] + source["height"] / 2 - (tabs["y"] + tabs["height"] / 2)) <= 2
+    # Wide enough for a few branches, and scrolling past them.
+    assert tabs["width"] >= 300
+    assert page.evaluate(
+        "() => document.getElementById('tabs').scrollWidth > document.getElementById('tabs').clientWidth"
+    )
 
 
 @pytest.mark.parametrize(("width", "height", "is_phone"), [(669, 869, True), (744, 1133, False)])
@@ -6672,3 +6696,27 @@ def test_a_status_column_beside_a_phone_page_holds_none_of_its_controls(phone):
         phone.locator(view).tap()
         settle(phone)
         assert phone.evaluate(reach) <= 0, view
+
+
+@pytest.mark.parametrize(("screen", "is_band"), [((466, 678), True), ((669, 869), False)])
+def test_a_foldable_status_bar_holds_the_views_of_the_dock(browser, desk, screen, is_band):
+    context = browser.new_context(
+        viewport={"width": 669, "height": 869}, screen={"width": screen[0], "height": screen[1]}, has_touch=True
+    )
+    opened = context.new_page()
+    try:
+        opened.goto(f"{desk.url}/", wait_until="load")
+        opened.wait_for_selector("section.file")
+        # The status bar a foldable opened flat gives a home screen app, 82pt tall with its clock at its right.
+        opened.evaluate("() => document.documentElement.style.setProperty('--safe-top', '82px')")
+        opened.evaluate("() => dispatchEvent(new Event('resize'))")
+        settle(opened)
+        views = opened.locator("#dock .icons").bounding_box()
+        # The foldable's views stand at the foot of its status bar, clear of its clock. Any other phone keeps them under
+        # its status bar, whose clock and camera stand elsewhere.
+        assert (views["y"] + views["height"] <= 82.5) == is_band
+        if is_band:
+            assert views["y"] >= 40
+            assert views["x"] + views["width"] <= 669 - 130
+    finally:
+        context.close()
