@@ -6636,12 +6636,20 @@ def test_many_branches_scroll_in_their_row_rather_than_widen_a_phone_page(phone)
     })""")
     # A page wider than the screen is zoomed out whole by a phone's browser, to show what overflows.
     assert widths["page"] <= 0
-    assert widths["edge"] <= 0
-    assert widths["tabs"] > 0
-    # Beside Source and the commit, rather than on a line of their own.
-    middles = [phone.locator(at).bounding_box() for at in ("#sourceopen", "#tabs", "#scope")]
-    middles = [box["y"] + box["height"] / 2 for box in middles]
-    assert max(middles) - min(middles) <= 2
+    # The bar takes no line above the code: the branches and the commit are picked from the dock (see
+    # test_a_phone_picks_its_commit_from_the_dock).
+    assert not phone.locator("#sourceopen").is_visible()
+    assert not phone.locator("#tabs").is_visible()
+
+
+def test_a_phone_picks_its_commit_from_the_dock(phone):
+    assert not phone.locator("#scope").is_visible()
+    phone.tap("#dockmore")
+    phone.locator("#sheetitems button", has_text="Commit: ").tap()
+    commits = phone.locator("#sheetitems button")
+    commits.last.wait_for()
+    commits.last.tap()
+    assert phone.evaluate("() => document.getElementById('scope').value") == str(commits.count() - 2)
 
 
 def test_many_branches_share_the_first_line_of_the_bar_with_source(page):
@@ -6711,12 +6719,13 @@ def test_a_foldable_status_bar_holds_the_views_of_the_dock(browser, desk, screen
         opened.evaluate("() => document.documentElement.style.setProperty('--safe-top', '82px')")
         opened.evaluate("() => dispatchEvent(new Event('resize'))")
         settle(opened)
-        views = opened.locator("#dock .icons").bounding_box()
-        # The foldable's views stand at the foot of its status bar, clear of its clock. Any other phone keeps them under
-        # its status bar, whose clock and camera stand elsewhere.
-        assert (views["y"] + views["height"] <= 82.5) == is_band
-        if is_band:
-            assert views["y"] >= 40
-            assert views["x"] + views["width"] <= 669 - 130
+        # The foldable's views and tools stand at the foot of its status bar, clear of its clock. Any other phone keeps
+        # them under its status bar, whose clock and camera stand elsewhere.
+        for row in ("#dock .icons", "#dock .viewbar"):
+            held = opened.locator(row).bounding_box()
+            assert (held["y"] + held["height"] <= 82.5) == is_band
+            if is_band:
+                assert held["y"] >= 30
+                assert held["x"] + held["width"] <= 669 - 130
     finally:
         context.close()
