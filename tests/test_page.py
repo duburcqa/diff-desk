@@ -3809,11 +3809,16 @@ def test_a_phone_reaches_the_latest_message_of_a_thread_in_one_tap(phone, desk):
     phone.wait_for_selector(".chat .msg")
     rows = "document.getElementById('chatrows')"
     below = f"() => {rows}.scrollHeight - {rows}.scrollTop - {rows}.clientHeight"
-    # Opened on its latest word, nothing to reach: the way down is offered once the reader has gone up the thread.
+    # Opened on its latest word, nothing to reach: the way down is offered once the reader has gone up the thread, the
+    # box to write in giving its room to the messages meanwhile, and back with the latest word in sight above it.
     assert not phone.locator("#chatfoot").is_visible()
+    assert phone.locator("#chatsay").is_visible()
     phone.evaluate("() => { document.getElementById('chatrows').scrollTop = 0; }")
     phone.locator("#chatfoot").wait_for()
+    phone.locator("#chatsay").wait_for(state="hidden")
+    phone.wait_for_function("() => document.getElementById('chatrows').scrollTop === 0")
     phone.tap("#chatfoot")
+    phone.locator("#chatsay").wait_for()
     phone.wait_for_function(f"() => ({below})() < 2")
     phone.locator("#chatfoot").wait_for(state="hidden")
 
