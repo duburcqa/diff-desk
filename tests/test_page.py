@@ -1427,7 +1427,7 @@ def test_the_settings_are_grouped_and_each_says_what_it_does_when_pointed_at(pag
     )
     assert held == [
         [],
-        ["ctx", "semantic", "hidedeleted", "wrap", "hidedone"],
+        ["ctx", "semantic", "hidedeleted", "wrap", "hidedone", "covercolumn"],
         ["hideclosed", "onlyunread", "authorsrow"],
         ["reactnow"],
     ]
@@ -6727,5 +6727,49 @@ def test_a_foldable_status_bar_holds_the_views_of_the_dock(browser, desk, screen
             if is_band:
                 assert held["y"] >= 30
                 assert held["x"] + held["width"] <= 669 - 130
+    finally:
+        context.close()
+
+
+@pytest.mark.parametrize("screen", [(466, 678), (390, 844)])
+def test_a_foldable_closed_puts_its_dock_beside_the_clock(browser, desk, screen):
+    # A phone's browser lays a page out as its viewport tag asks, which Firefox on a desk does not pretend to do.
+    is_mobile = {"is_mobile": True} if browser.browser_type.name != "firefox" else {}
+    sizes = {"viewport": {"width": 382, "height": 678}, "screen": {"width": screen[0], "height": screen[1]}}
+    context = browser.new_context(**sizes, has_touch=True, **is_mobile)
+    opened = context.new_page()
+    try:
+        opened.goto(f"{desk.url}/", wait_until="load")
+        opened.wait_for_selector("section.file")
+        # Offered on the foldable alone, whose cover screen keeps a column for its clock.
+        is_duo = screen == (466, 678)
+        assert opened.evaluate("() => document.getElementById('covercolumn').hidden") != is_duo
+        if not is_duo:
+            return
+        opened.evaluate("() => document.getElementById('covercolumn').click()")
+        opened.wait_for_function("() => document.documentElement.classList.contains('cover-column')")
+        settle(opened)
+        # The column is what the screen keeps beside the page iOS lays out, 84px: the dock in it, the code left of it.
+        edge = opened.evaluate("() => document.documentElement.clientWidth") - 84
+        dock, card = opened.locator("#dock").bounding_box(), opened.locator("section.file").first.bounding_box()
+        assert dock["x"] >= edge - 0.5
+        assert card["x"] + card["width"] <= edge + 0.5
+        # A touch there reaches the page aimed at its root, and presses the button of the dock under it. One aimed at
+        # the button itself, where the phone found it, is left to the phone's own click, so nothing is pressed twice.
+        touched = """([aim, press]) => {
+          const button = document.getElementById('dockchat');
+          const box = button.getBoundingClientRect();
+          const at = [{ clientX: box.left + box.width / 2, clientY: box.top + box.height / 2 }];
+          for (const kind of ['touchstart', 'touchend']) {
+            const event = new Event(kind, { bubbles: true, cancelable: true });
+            Object.defineProperty(event, 'touches', { value: kind === 'touchstart' ? at : [] });
+            Object.defineProperty(event, 'changedTouches', { value: at });
+            (aim === 'root' ? document.documentElement : button).dispatchEvent(event);
+          }
+          if (press) button.click();
+          return document.body.classList.contains('chat-open');
+        }"""
+        assert opened.evaluate(touched, ["root", False])
+        assert not opened.evaluate(touched, ["button", True])
     finally:
         context.close()
