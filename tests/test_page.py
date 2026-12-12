@@ -3809,13 +3809,26 @@ def test_a_phone_reaches_the_latest_message_of_a_thread_in_one_tap(phone, desk):
     phone.wait_for_selector(".chat .msg")
     rows = "document.getElementById('chatrows')"
     below = f"() => {rows}.scrollHeight - {rows}.scrollTop - {rows}.clientHeight"
-    # Opened on its latest word, nothing to reach: the way down is offered once the reader has gone up the thread.
+    # Opened on its latest word, nothing to reach: the way down is offered once the reader has gone up the thread, the
+    # box to write in giving its room to the messages meanwhile, and back with the latest word in sight above it.
     assert not phone.locator("#chatfoot").is_visible()
+    assert phone.locator("#chatsay").is_visible()
     phone.evaluate("() => { document.getElementById('chatrows').scrollTop = 0; }")
     phone.locator("#chatfoot").wait_for()
+    phone.locator("#chatsay").wait_for(state="hidden")
+    phone.wait_for_function("() => document.getElementById('chatrows').scrollTop === 0")
     phone.tap("#chatfoot")
+    phone.locator("#chatsay").wait_for()
     phone.wait_for_function(f"() => ({below})() < 2")
     phone.locator("#chatfoot").wait_for(state="hidden")
+    # Scrolled gently back and forth near the foot, the box changes once each way rather than at every move, and the
+    # messages stay where the reader put them.
+    for distance, is_shown in ((40, True), (70, False), (40, False), (10, True), (40, True)):
+        phone.evaluate(
+            f"() => {{ const rows = {rows}; rows.scrollTop = rows.scrollHeight - rows.clientHeight - {distance}; }}"
+        )
+        phone.locator("#chatsay").wait_for(state="visible" if is_shown else "hidden")
+        assert round(phone.evaluate(below)) == distance
 
 
 def test_a_phone_leaves_a_chat_thread_the_way_it_leaves_a_screen(phone, desk):

@@ -20,6 +20,9 @@
        the phone's layout keeps its boxes clear of. */
     --safe-left: env(safe-area-inset-left, 0px);
     --safe-right: env(safe-area-inset-right, 0px);
+    /* What the bars along the foot keep of the room at the foot of the screen: clear of its rounded corners, the rest of
+       it given to them, since kept whole it was a band of nothing under them. */
+    --safe-bottom: max(0px, calc(env(safe-area-inset-bottom, 0px) - 20px));
     --ground: #f6f7f9;
     --surface: #ffffff;
     --surface-sunk: #f0f2f6;
@@ -1489,7 +1492,13 @@
   /* The box every message is placed in, the hidden copy KaTeX keeps of each formula included: placed instead in the
      chat around it, those copies stood as deep as the thread runs, outside its scroll, and stretched the page under the
      diff by as much. */
-  .chat .talk { position: relative; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 10px 12px; display: flex; flex-direction: column; gap: 10px; }
+  .chat .talk { position: relative; flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 10px 12px calc(10px + var(--stack, 0px)); display: flex; flex-direction: column; gap: 10px; }
+  /* The reports and the box stand over the foot of the rows, which keep room under their last message as tall as they
+     are. The box leaves by sliding out of sight under the foot of the chat, cut off there, the stack keeping its size:
+     leaving and coming back then moves nothing in the rows (see sayFoot). Taking its room from the rows instead, it
+     changed how far the reader was from the foot, which took it away and back at every gentle move there. */
+  .chat .stack { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; background: var(--surface); transition: transform 0.15s ease; }
+  .chat[data-away="true"] .stack { transform: translateY(var(--say, 0px)); clip-path: inset(-100vh 0 var(--say, 0px) 0); }
   .chat .topic {
     display: flex;
     flex-direction: column;
@@ -1735,6 +1744,8 @@
   .chat .say .actions { display: flex; align-items: stretch; gap: 8px; }
   .chat .say .status { color: var(--muted); font-size: 11.5px; }
   .chat .say .status:empty { display: none; }
+  /* Up a thread on a touch screen, the box gives its room to the messages, back at the foot (see sayFoot and '.stack'). */
+  .chat[data-away="true"] .say { visibility: hidden; }
   .chat .empty { padding: 24px 8px; }
 
   /* The bar of a phone, along the foot of the screen where the thumb rests: the screens it switches between and the
@@ -1857,7 +1868,7 @@
       border-radius: 10px;
       box-shadow: var(--shadow);
     }
-    body:has(#filetabs:not([hidden])):not(.chat-open) .selbar:not([hidden]) { bottom: calc(44px + env(safe-area-inset-bottom)); }
+    body:has(#filetabs:not([hidden])):not(.chat-open) .selbar:not([hidden]) { bottom: calc(44px + var(--safe-bottom)); }
     .selbar .what { flex: 1; min-width: 0; font-size: 13px; color: var(--muted); }
     .selbar button { min-height: 36px; padding: 0 12px; font-size: 14px; }
     /* A list of what can be done, rising from the foot of the screen: the rest of the bar from the dock, the rest of a
@@ -2063,7 +2074,7 @@
       z-index: 49;
       display: flex;
       flex-direction: column;
-      padding-bottom: env(safe-area-inset-bottom);
+      padding-bottom: var(--safe-bottom);
       background: var(--surface);
     }
     .tabbar .filetabs:not([hidden]) { height: 36px; border-top: 1px solid var(--rule); }
@@ -2071,7 +2082,7 @@
        phone keeps at its foot, drawn over the foot of the screen up and the box written in there. That room is kept
        by the screen itself instead. */
     .tabbar:not(:has(> :not([hidden]))), html[data-keyboard="true"] .tabbar { display: none; }
-    html:not([data-keyboard="true"]) body.chat-open:not(:has(.tabbar > :not([hidden]))) .chat .say { padding-bottom: calc(8px + env(safe-area-inset-bottom)); }
+    html:not([data-keyboard="true"]) body.chat-open:not(:has(.tabbar > :not([hidden]))) .chat .say { padding-bottom: max(8px, var(--safe-bottom)); }
     aside, .log[data-open="true"] { padding-bottom: env(safe-area-inset-bottom); }
     .tabbar .ftab[data-current="true"] { box-shadow: inset 0 2px 0 var(--accent); }
     /* The chat read on a phone, held at arm's length: every size of it a step larger than on a desk. */
@@ -2373,24 +2384,27 @@
     </div>
     <div class="pins" id="chatpins" hidden></div>
     <div class="talk" id="chatrows"></div>
-    <!-- Over the foot of the messages, the way down to the latest while the reader is above it (see '.tofoot'). -->
-    <div class="tofootat"><button class="tofoot" id="chatfoot" type="button" hidden aria-label="Latest message"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button></div>
-    <div class="reports" id="chatreports" hidden></div>
-    <!-- Nothing here is a contact or an address: a phone offering to fill it in from the reader's card takes a row of
-         the screen for nothing. -->
-    <form class="say" id="chatsay" autocomplete="off">
-      <div class="answering" id="chatanswering" hidden><span id="chatanswerwhat"></span><button class="tiny" type="button" id="chatanswerdrop" aria-label="Answer the thread rather than this message">&#215;</button></div>
-      <input id="chatname" type="text" placeholder="What the thread is about" aria-label="Title of the new thread" autocomplete="off" hidden />
-      <div class="actions">
-        <div class="write">
-          <textarea id="chattext" placeholder="Markdown. [N] for a comment, #N a message, `path:line` a line of the diff, @agent to call one" aria-label="Message" autocomplete="off" autocorrect="on" spellcheck="true"></textarea>
+    <!-- Over the foot of the messages: the way down to the latest while the reader is above it (see '.tofoot'), the
+         reports of the thread and the box to write in (see '.stack'). -->
+    <div class="stack" id="chatstack">
+      <div class="tofootat"><button class="tofoot" id="chatfoot" type="button" hidden aria-label="Latest message"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6l4 4 4-4"/></svg></button></div>
+      <div class="reports" id="chatreports" hidden></div>
+      <!-- Nothing here is a contact or an address: a phone offering to fill it in from the reader's card takes a row of
+           the screen for nothing. -->
+      <form class="say" id="chatsay" autocomplete="off">
+        <div class="answering" id="chatanswering" hidden><span id="chatanswerwhat"></span><button class="tiny" type="button" id="chatanswerdrop" aria-label="Answer the thread rather than this message">&#215;</button></div>
+        <input id="chatname" type="text" placeholder="What the thread is about" aria-label="Title of the new thread" autocomplete="off" hidden />
+        <div class="actions">
+          <div class="write">
+            <textarea id="chattext" placeholder="Markdown. [N] for a comment, #N a message, `path:line` a line of the diff, @agent to call one" aria-label="Message" autocomplete="off" autocorrect="on" spellcheck="true"></textarea>
+          </div>
+          <div class="buttons" id="chatbuttons">
+            <button class="solid" id="chatsend" type="submit">Send</button>
+          </div>
         </div>
-        <div class="buttons" id="chatbuttons">
-          <button class="solid" id="chatsend" type="submit">Send</button>
-        </div>
-      </div>
-      <span class="status" id="chatresult"></span>
-    </form>
+        <span class="status" id="chatresult"></span>
+      </form>
+    </div>
     <div class="viewer" id="chatviewer" hidden>
       <div class="viewhead"><span id="chatviewtitle"></span><a id="chatviewout" target="_blank" rel="noreferrer" aria-label="Open in a tab of its own" data-tip="Open in a tab of its own">&#8599;</a><button type="button" id="chatviewclose" aria-label="Back to the chat" data-tip="Back to the chat">&#215;</button></div>
       <iframe id="chatviewframe" title="Report"></iframe>
@@ -2445,7 +2459,7 @@
   let heard = {};
 
   const els = {};
-  for (const id of ["tabs", "scope", "q", "ctx", "settingsopen", "settings", "settingtip", "semantic", "hidedeleted", "wrap", "hidedone", "hidefiles", "hideclosed", "filelist", "main", "tplus", "tminus", "pfill", "ptext", "pback", "pnext", "cback", "cnext", "authors", "authorsrow", "sentfilter", "onlyunread", "reactnow", "tray", "unsent", "unsentcount", "unsentlist", "traycount", "traylist", "traynote", "traysend", "traydrop", "tograb", "togh", "ghlabel", "trayresult", "logopen", "goback", "foldreviewed", "log", "logcount", "logrows", "logsort", "logretry", "logbind", "logsend", "logsync", "logclose", "logresult", "showfiles", "source", "sourceopen", "srcdir", "srcbase", "srcfilter", "srcrefs", "srcpulls", "srcscan", "srcstatus", "moved", "loading", "goto", "veil", "palette", "pq", "picks", "find", "fgrip", "fq", "fcount", "fprev", "fnext", "fclose", "fcase", "fword", "fregex", "fthreads", "toast", "toastwhere", "toastsaid", "toastmark", "logdot", "chatopen", "chatdot", "chat", "chatgrip", "chatback", "chattitle", "chatcopy", "chatnew", "chatclose", "chatwho", "chatrows", "chatsay", "chatname", "chattext", "chatsend", "chatresult", "filesgrip", "railfold", "logmove", "logsize", "fchat", "chatbuttons", "dock", "dockfiles", "dockprev", "dockdone", "docknext", "docklog", "dockchat", "docklogdot", "dockchatdot", "selbar", "selwhat", "selcomment", "selclear", "turn", "dockmore", "sheet", "sheettitle", "sheetitems", "dockdiff", "filetabs", "chattabs", "logflip", "logmore", "docksettings", "tabbar", "trayhead", "chatanswering", "chatanswerwhat", "chatanswerdrop", "chatpins", "chatreports", "chatviewer", "chatviewtitle", "chatviewout", "chatviewclose", "chatviewframe", "deskslist", "chatfoot", "chatviewtext"]) {
+  for (const id of ["tabs", "scope", "q", "ctx", "settingsopen", "settings", "settingtip", "semantic", "hidedeleted", "wrap", "hidedone", "hidefiles", "hideclosed", "filelist", "main", "tplus", "tminus", "pfill", "ptext", "pback", "pnext", "cback", "cnext", "authors", "authorsrow", "sentfilter", "onlyunread", "reactnow", "tray", "unsent", "unsentcount", "unsentlist", "traycount", "traylist", "traynote", "traysend", "traydrop", "tograb", "togh", "ghlabel", "trayresult", "logopen", "goback", "foldreviewed", "log", "logcount", "logrows", "logsort", "logretry", "logbind", "logsend", "logsync", "logclose", "logresult", "showfiles", "source", "sourceopen", "srcdir", "srcbase", "srcfilter", "srcrefs", "srcpulls", "srcscan", "srcstatus", "moved", "loading", "goto", "veil", "palette", "pq", "picks", "find", "fgrip", "fq", "fcount", "fprev", "fnext", "fclose", "fcase", "fword", "fregex", "fthreads", "toast", "toastwhere", "toastsaid", "toastmark", "logdot", "chatopen", "chatdot", "chat", "chatgrip", "chatback", "chattitle", "chatcopy", "chatnew", "chatclose", "chatwho", "chatrows", "chatsay", "chatname", "chattext", "chatsend", "chatresult", "filesgrip", "railfold", "logmove", "logsize", "fchat", "chatbuttons", "dock", "dockfiles", "dockprev", "dockdone", "docknext", "docklog", "dockchat", "docklogdot", "dockchatdot", "selbar", "selwhat", "selcomment", "selclear", "turn", "dockmore", "sheet", "sheettitle", "sheetitems", "dockdiff", "filetabs", "chattabs", "logflip", "logmore", "docksettings", "tabbar", "trayhead", "chatanswering", "chatanswerwhat", "chatanswerdrop", "chatpins", "chatreports", "chatviewer", "chatviewtitle", "chatviewout", "chatviewclose", "chatviewframe", "deskslist", "chatfoot", "chatviewtext", "chatstack"]) {
     els[id] = document.getElementById(id);
   }
 
@@ -3605,6 +3619,7 @@
     }
     chat.drawnThread = null;
     els.chatfoot.hidden = true;
+    els.chat.dataset.away = "false";
     if (isNew) return;
     const listed = [...threads.values()].sort((first, second) => second.at(-1).id - first.at(-1).id);
     // The first entry of the list opens a new thread, where a phone looks for it: it has no head to hold a button.
@@ -4167,6 +4182,7 @@
     if (!answered) chat.answering = null;
     els.chatanswering.hidden = !answered;
     if (answered) els.chatanswerwhat.textContent = `Answering ${spokenBy(answered.who)} #${answered.id}: ${outline(answered.text)}`;
+    sayFoot();
   }
 
   // A capsule taken out on a touch screen goes away at the next tap anywhere else, as a menu does: its '...' is gone
@@ -4176,12 +4192,27 @@
   }
 
   // The way down to the latest message, offered while the reader stands more than half a screen above it in a thread.
+  // On a touch screen the box to write in leaves while the reader is up the thread, unless it holds something or is
+  // being written in, and comes back at its foot: out past a band rather than a line, so that a reader scrolling gently
+  // about where it changes does not take it away and back at every move.
   function sayFoot() {
     const rows = els.chatrows;
-    const isAbove = rows.scrollHeight - rows.scrollTop - rows.clientHeight > rows.clientHeight / 2;
-    els.chatfoot.hidden = !(isAbove && typeof chat.open === "number");
+    const below = rows.scrollHeight - rows.scrollTop - rows.clientHeight;
+    const isThread = typeof chat.open === "number";
+    els.chatfoot.hidden = !(below > rows.clientHeight / 2 && isThread);
+    const isWriting = document.activeElement === els.chattext || els.chattext.value.trim() !== "" || chat.answering !== null || els.chatsay.querySelector(".carrying > *") !== null;
+    const isAway = isThread && !isWriting && matchMedia("(pointer: coarse)").matches && below > (els.chat.dataset.away === "true" ? 24 : 64);
+    els.chat.dataset.away = String(isAway);
   }
   els.chatrows.addEventListener("scroll", sayFoot, { passive: true });
+  // The room kept under the rows, and how far the box slides to leave (see '.stack'). Set a frame later: set at once,
+  // it resized the rows inside the round of observers that keeps the reader's place in them.
+  new ResizeObserver(() => {
+    requestAnimationFrame(() => {
+      els.chat.style.setProperty("--stack", `${els.chatstack.offsetHeight}px`);
+      els.chat.style.setProperty("--say", `${els.chatsay.offsetHeight}px`);
+    });
+  }).observe(els.chatstack);
   els.chatfoot.addEventListener("click", () => {
     chat.place = { atFoot: true };
     els.chatrows.scrollTo({ top: els.chatrows.scrollHeight, behavior: "smooth" });
