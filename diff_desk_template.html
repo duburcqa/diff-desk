@@ -533,7 +533,7 @@
     cursor: pointer;
     user-select: none;
   }
-  .folderseen input { accent-color: var(--add-ink); width: 13px; height: 13px; margin: 0; }
+  .folderseen input { width: 13px; height: 13px; margin: 0; }
   .folderhead:hover .folderseen, .folderseen:focus-within { display: inline-flex; }
   .folderhead:hover .foldername .num, .folderhead:focus-within .foldername .num { visibility: hidden; }
 
@@ -665,11 +665,34 @@
   .notebox[data-stale="true"], .filenote[data-stale="true"] { outline: 1px solid var(--del-ink); }
   [data-stale="true"] .status { color: var(--del-ink); font-weight: 600; }
   .seen { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted); cursor: pointer; user-select: none; white-space: nowrap; padding: 8px 12px; margin: -8px -12px -8px 0; }
-  .seen input { accent-color: var(--add-ink); width: 14px; height: 14px; }
-  /* The box answers the pointer anywhere on its label, which is what the press lands on: a browser draws the hover of
-     its own box faintly if at all, so a dark theme would show the cursor change alone. */
+  .seen input { width: 14px; height: 14px; }
+  /* Drawn by the page, in the rounded square of the dock's glyph: a browser draws the hover of its own box faintly if
+     at all, so a dark theme would show the cursor change alone. The box answers the pointer anywhere on its label,
+     which is what the press lands on, by its border alone, the ring being kept for the keyboard focus. */
+  .seen input, .folderseen input {
+    appearance: none;
+    flex: none;
+    display: grid;
+    place-content: center;
+    border: 1.5px solid var(--faint);
+    border-radius: 4px;
+    background: transparent;
+    cursor: pointer;
+  }
+  .seen input::before, .folderseen input::before {
+    content: "";
+    width: 8px;
+    height: 8px;
+    background: var(--surface);
+    clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0%, 43% 62%);
+    transform: scale(0);
+    transition: transform 0.12s ease;
+  }
+  .seen input:is(:checked, :indeterminate), .folderseen input:is(:checked, :indeterminate) { border-color: var(--add-ink); background: var(--add-ink); }
+  .seen input:is(:checked, :indeterminate)::before, .folderseen input:is(:checked, :indeterminate)::before { transform: scale(1); }
+  .folderseen input:indeterminate::before { clip-path: inset(40% 0 round 1px); }
   .seen:hover, .folderseen:hover { color: var(--ink); }
-  .seen:hover input, .folderseen:hover input { outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 1px; border-radius: 3px; }
+  .seen:hover input:not(:checked, :indeterminate), .folderseen:hover input:not(:checked, :indeterminate) { border-color: var(--ink); }
 
   /* What a file is, said beside its path: a label, so it keeps one look under the pointer, unlike a pressable chip. */
   .badge { font-size: 10px; font-weight: 650; letter-spacing: 0.06em; text-transform: uppercase; padding: 2px 6px; border-radius: 4px; background: var(--surface-sunk); color: var(--muted); }
@@ -2023,6 +2046,7 @@
     .fileitem .name, .foldername, .filehead .path, .ftab .name { font-family: var(--mono); font-size: 13px; }
     .foldername { font-weight: 600; }
     .seen input, .folderseen input { width: 18px; height: 18px; }
+    .seen input::before, .folderseen input::before { width: 11px; height: 11px; }
     #hidefiles, #foldreviewed { width: 44px; height: 40px; }
     #hidefiles svg, #foldreviewed svg { width: 16px; height: 16px; }
     /* What a pointer shows by hovering, a finger has in view from the start: the tick of a whole folder in place of
