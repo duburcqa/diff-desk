@@ -6652,3 +6652,23 @@ def test_a_foldable_opened_flat_reads_as_a_phone_and_a_tablet_does_not(browser, 
         assert opened.locator("#chatopen").is_visible() != is_phone
     finally:
         context.close()
+
+
+def test_a_status_column_beside_a_phone_page_holds_none_of_its_controls(phone):
+    # The column a foldable keeps along its right edge for its clock, which a home screen app runs under and is told of
+    # as an inset.
+    phone.evaluate("() => document.documentElement.style.setProperty('--safe-right', '84px')")
+    settle(phone)
+    reach = """() => {
+      const edge = document.documentElement.clientWidth - 84;
+      const shown = [...document.querySelectorAll('button, input, select, textarea, a')].filter((node) => {
+        const box = node.getBoundingClientRect();
+        const isInSight = box.bottom > 0 && box.top < innerHeight && getComputedStyle(node).visibility !== 'hidden';
+        return box.width && box.height && isInSight;
+      });
+      return Math.max(...shown.map((node) => node.getBoundingClientRect().right)) - edge;
+    }"""
+    for view in ("#dockdiff", "#dockchat", "#docksettings"):
+        phone.locator(view).tap()
+        settle(phone)
+        assert phone.evaluate(reach) <= 0, view
