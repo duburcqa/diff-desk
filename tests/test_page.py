@@ -6638,3 +6638,17 @@ def test_many_branches_scroll_in_their_row_rather_than_widen_a_phone_page(phone)
     assert widths["page"] <= 0
     assert widths["edge"] <= 0
     assert widths["tabs"] > 0
+
+
+@pytest.mark.parametrize(("width", "height", "is_phone"), [(669, 869, True), (744, 1133, False)])
+def test_a_foldable_opened_flat_reads_as_a_phone_and_a_tablet_does_not(browser, desk, width, height, is_phone):
+    context = browser.new_context(viewport={"width": width, "height": height}, has_touch=True)
+    opened = context.new_page()
+    try:
+        opened.goto(f"{desk.url}/", wait_until="load")
+        opened.wait_for_selector("section.file")
+        # A phone holds its views in the dock along the top of the screen, and a tablet in the bar of the desk.
+        assert opened.locator("#dock").is_visible() == is_phone
+        assert opened.locator("#chatopen").is_visible() != is_phone
+    finally:
+        context.close()

@@ -1743,8 +1743,10 @@
   /* A phone, a touch screen narrow one way or the other (held upright or turned on its side): the bar scrolls away
      with the page, since held it would take a third of the screen, and the file heads stick to the top of the screen
      instead (see measureHead). A file's path takes a line of its own above its buttons, and a line of code wraps rather
-     than having a finger scroll each file sideways (Wrap long lines, on by default here). Keep in step with isPhone. */
-  @media (pointer: coarse) and (max-width: 600px), (pointer: coarse) and (max-height: 600px) {
+     than having a finger scroll each file sideways (Wrap long lines, on by default here). Narrow is up to 700px: a
+     foldable phone opened flat is 669px across, and the smallest tablet, 744px, keeps the desk's own layout. Keep in step
+     with isPhone. */
+  @media (pointer: coarse) and (max-width: 700px), (pointer: coarse) and (max-height: 700px) {
     /* A tap is answered at once rather than held back to see whether a second one makes it a double tap, which would
        zoom: a reader taps through lines and buttons far more often than they zoom, which a pinch still does. */
     :root { touch-action: manipulation; }
@@ -4581,7 +4583,7 @@
     const viewport = document.querySelector('meta[name="viewport"]');
     viewport.content = `${viewport.content}, maximum-scale=1`;
   }
-  const isPhone = () => matchMedia("(pointer: coarse) and (max-width: 600px), (pointer: coarse) and (max-height: 600px)").matches;
+  const isPhone = () => matchMedia("(pointer: coarse) and (max-width: 700px), (pointer: coarse) and (max-height: 700px)").matches;
 
   // Where the screen stops being covered by the bar: its lower edge while it is held at the top, or the top of the
   // screen once it has scrolled away, as it does on a phone.
