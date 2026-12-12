@@ -213,6 +213,12 @@
   }
   .tab[aria-selected="true"] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow); }
   .tabsep { align-self: center; color: var(--faint); font-size: 12px; }
+  /* A name gives way from its end, down to its first letters (see renderTabs), and says itself whole when pointed at;
+     the branch being read keeps all of it. Laid out on a grid, whose column of a fixed least width is what puts the
+     tab's own least width at its first letters: a box of any other layout counts the whole of the text it clips. */
+  .tab { display: grid; grid-auto-flow: column; grid-template-columns: auto minmax(1em, max-content); align-items: baseline; }
+  .tab .tail { overflow: hidden; text-overflow: ellipsis; }
+  .tab .tail:empty { display: none; }
   .tab .aside { margin-left: 5px; color: var(--del-ink); }
   /* Shown only on the tab already chosen, where a click opens the pull request rather than selecting it again. */
   .tab .away { margin-left: 5px; font-size: 10px; color: var(--faint); opacity: 0; }
@@ -359,10 +365,18 @@
   #goback:disabled { color: var(--faint); cursor: default; }
   #goback:disabled svg { opacity: 0.4; }
   #goto.lost { border-color: var(--del-ink); color: var(--del-ink); }
-  /* As wide as its branches, up to the bar's own width, past which it scrolls on its own: a row wider than the screen
-     widens the page, and a phone then zooms the whole page out to show it, every line of code with it. */
-  .tabs { flex: none; max-width: 100%; overflow-x: auto; scrollbar-width: thin; }
-  .tab { flex: none; white-space: nowrap; }
+  /* As wide as its branches, up to the room the rest of the bar leaves, which it is given first. Measured from a few
+     branches' width when the bar decides what goes on a line, so a long row of branches never pushes the controls
+     after it onto a line of their own: its names give way first, then it scrolls on its own, faded at the end that
+     has more. A row wider than the screen would widen the page, and a phone then zooms the whole page out to show it,
+     every line of code with it. */
+  .tabs { flex: 1000 1 18ch; min-width: 0; max-width: max-content; overflow-x: auto; scrollbar-width: none; }
+  .tabs::-webkit-scrollbar { display: none; }
+  .tabs[data-before="true"] { mask-image: linear-gradient(to right, transparent, #000 28px); }
+  .tabs[data-after="true"] { mask-image: linear-gradient(to left, transparent, #000 28px); }
+  .tabs[data-before="true"][data-after="true"] { mask-image: linear-gradient(to right, transparent, #000 28px, #000 calc(100% - 28px), transparent); }
+  .tab { flex: 0 1 auto; white-space: nowrap; }
+  .tab[aria-selected="true"] { flex-shrink: 0; }
   .toggle[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
   select:focus-visible, .toggle:focus-visible, input:focus-visible, .tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
@@ -1765,11 +1779,11 @@
     /* What shows beside the page, under a status column, is dark in either theme, as the white of its clock needs. */
     html { background: #11141a; }
     header { position: static; padding: 6px 8px; gap: 6px; }
-    /* Swiped across, as every row of a phone is. */
-    .tabs { scrollbar-width: none; }
     /* What the dock and its sheet do, the bar does not do again: it keeps what is being reviewed. */
     header .tally, header .jumps, header > .steps, header .search, #settingsopen, #logopen, #chatopen, #moved:disabled { display: none; }
-    #scope { flex: 1 1 0; min-width: 0; max-width: none; }
+    /* What the branches leave of the line, never less than a few words of it, the branches growing to take the line.
+       Clipped: WebKit draws the words of a select narrower than them past its edge, which widens the page. */
+    #scope { flex: 1 1 0; min-width: 14ch; max-width: none; overflow: hidden; }
     /* The dock, held along the top of the screen in two rows: the views, always the same four icons, then the row of the
        view up (its tabs, and what it does), the share of files reviewed drawn along its foot. Icons alone, since every
        pixel of height it takes is a line of code fewer. */
@@ -7053,7 +7067,11 @@
       const tab = document.createElement("button");
       tab.className = "tab";
       tab.setAttribute("role", "tab");
-      tab.textContent = entry.blurb;
+      // Its first letters held whole, the rest giving way to an ellipsis when the bar runs short: a name cut to nothing
+      // names no branch, and a floor of a fixed width would widen a short name.
+      const [lead, tail] = ["lead", "tail"].map((kind) => tab.appendChild(Object.assign(document.createElement("span"), { className: kind })));
+      lead.textContent = entry.blurb.slice(0, TAB_LEAD);
+      tail.textContent = entry.blurb.slice(TAB_LEAD);
       tab.setAttribute("aria-selected", String(index === state.branch));
       // A ref read against a base of its own, such as the branch below it in a stack, names that base when hovered.
       if (entry.baseRef && entry.baseRef !== data.baseRef) tab.dataset.tip = `against ${entry.baseRef}`;
@@ -7078,6 +7096,13 @@
         away.textContent = "\u2197";
         tab.append(away);
       }
+      // A name cut short says itself whole first when pointed at, which is read before the bar's own listener shows it.
+      const told = tab.dataset.tip;
+      tab.addEventListener("pointerover", () => {
+        const said = [tail.scrollWidth > tail.clientWidth ? entry.blurb : "", told].filter(Boolean).join("\n");
+        if (said) tab.dataset.tip = said;
+        else delete tab.dataset.tip;
+      });
       // Selecting comes first, since that is what a tab is for; once selected, the same click opens the pull request.
       tab.addEventListener("click", () => {
         if (request && index === state.branch) {
@@ -7087,6 +7112,7 @@
         state.branch = index;
         state.scope = "all";
         els.tabs.querySelectorAll(".tab").forEach((node, i) => node.setAttribute("aria-selected", String(i === index)));
+        revealTab();
         renderScopes();
         render();
         // The comments panel reads the review being shown, so it follows the tab rather than the next round.
@@ -7094,10 +7120,41 @@
       });
       els.tabs.append(tab);
     });
-    // The branch being read stays in sight in a row that scrolls, however far along it stands.
-    const shown = els.tabs.querySelector('.tab[aria-selected="true"]');
-    if (shown) els.tabs.scrollLeft = shown.offsetLeft - els.tabs.offsetLeft - 2;
+    revealTab();
   }
+
+  const TAB_LEAD = 8;
+
+  // The branch being read stays in sight in a row that scrolls, however far along it stands, the row moved no further
+  // than it takes.
+  function revealTab() {
+    const shown = els.tabs.querySelector('.tab[aria-selected="true"]');
+    if (shown) {
+      const [room, box] = [els.tabs.getBoundingClientRect(), shown.getBoundingClientRect()];
+      if (box.left < room.left) els.tabs.scrollLeft -= room.left - box.left + 2;
+      else if (box.right > room.right) els.tabs.scrollLeft += box.right - room.right + 2;
+    }
+    fadeTabs();
+  }
+
+  // The end of the row that has more branches past it fades out, its scrollbar being hidden.
+  function fadeTabs() {
+    const strip = els.tabs;
+    strip.dataset.before = String(strip.scrollLeft > 1);
+    strip.dataset.after = String(strip.scrollLeft + strip.clientWidth < strip.scrollWidth - 1);
+  }
+  els.tabs.addEventListener("scroll", fadeTabs, { passive: true });
+  new ResizeObserver(fadeTabs).observe(els.tabs);
+  // A mouse's wheel turns down the page: over a row that scrolls across, it scrolls the row instead.
+  els.tabs.addEventListener(
+    "wheel",
+    (event) => {
+      if (Math.abs(event.deltaY) <= Math.abs(event.deltaX) || els.tabs.scrollWidth <= els.tabs.clientWidth) return;
+      event.preventDefault();
+      els.tabs.scrollLeft += event.deltaY * (event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : 1);
+    },
+    { passive: false },
+  );
 
   /* ---------- picking what to review ---------- */
 

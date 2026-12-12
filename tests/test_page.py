@@ -6674,6 +6674,40 @@ def test_a_status_column_beside_a_phone_page_holds_none_of_its_controls(phone):
         assert phone.evaluate(reach) <= 0, view
 
 
+def test_a_row_of_long_branch_names_gives_way_rather_than_push_the_bar_onto_two_lines(page):
+    # As wide as a laptop's screen, with branches whose names take more of it than the bar has to spare.
+    page.set_viewport_size({"width": 1300, "height": 900})
+    named = [f"a-branch-with-a-rather-long-name-{at}" for at in range(6)]
+    page.evaluate(
+        """(named) => {
+          data.branches = named.map((blurb) => ({ ...data.branches[0], blurb, pr: null, aside: false }));
+          state.branch = 2;
+          renderTabs();
+        }""",
+        named,
+    )
+    settle(page)
+    # Every control stays on the bar's one line, the last of them in the window.
+    tops = page.evaluate(
+        """() => [...document.querySelectorAll('header > :not(#loading)')]
+          .filter((node) => node.offsetWidth)
+          .map((node) => Math.round(node.getBoundingClientRect().top + node.offsetHeight / 2))"""
+    )
+    assert max(tops) - min(tops) <= 2, tops
+    last = page.locator("#chatopen").bounding_box()
+    assert last["x"] + last["width"] <= 1300
+    tabs = page.locator("#tabs .tab")
+    cut = "(tab) => { const tail = tab.querySelector('.tail'); return tail.scrollWidth > tail.clientWidth; }"
+    # The branch being read keeps its whole name, the others give way from their ends, their first letters kept.
+    assert not tabs.nth(2).evaluate(cut)
+    assert tabs.nth(0).evaluate(cut)
+    assert tabs.nth(0).locator(".lead").inner_text() == named[0][:8]
+    # A name cut short says itself whole when pointed at.
+    tabs.nth(0).hover()
+    assert named[0] in tabs.nth(0).get_attribute("data-tip")
+    page.set_viewport_size({"width": 1500, "height": 900})
+
+
 def test_a_report_of_words_is_drawn_in_the_scheme_of_the_page(page, desk, tmp_path):
     # In the dark, where a frame showing the file as plain text drew it white on white.
     page.emulate_media(color_scheme="dark")
