@@ -361,10 +361,10 @@
   #goback:disabled svg { opacity: 0.4; }
   #goto.lost { border-color: var(--del-ink); color: var(--del-ink); }
   /* Beside Source on the bar's first line, as wide as its branches up to the room that line leaves, past which it
-     scrolls on its own. Measured from nothing (and at least wide enough for a few branches) when the bar decides what
-     goes on its first line, so a long row of branches never takes a line of its own. Wider than the screen, it would widen the
+     scrolls on its own. Counted as wide as a few branches, or as its own when narrower, when the bar decides what goes
+     on its first line, so a long row of branches never takes a line of its own nor a few of them more than they need. Wider than the screen, it would widen the
      page, and a phone would zoom the whole page out to show it, every line of code with it. */
-  .tabs { flex: 1 1 0; min-width: min(100%, 320px); max-width: max-content; overflow-x: auto; scrollbar-width: thin; }
+  .tabs { flex: 1 1 auto; width: 320px; min-width: 0; max-width: max-content; overflow-x: auto; scrollbar-width: thin; }
   .tab { flex: none; white-space: nowrap; }
   .toggle[aria-pressed="true"] { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
   select:focus-visible, .toggle:focus-visible, input:focus-visible, .tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
