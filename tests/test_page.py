@@ -1334,6 +1334,34 @@ def test_reviewed_files_fold_one_by_one_or_all_at_once(page):
         assert reviewed[0].get_attribute("data-open") == "true"
 
 
+def test_the_reviewed_box_answers_the_pointer_by_its_border_and_fills_once_ticked(page):
+    label = page.locator("section.file").first.locator(".filehead .seen")
+    box = label.locator("input")
+    look = (
+        "(it) => { const style = getComputedStyle(it); "
+        "return [style.outlineStyle, style.borderTopColor, style.backgroundColor]; }"
+    )
+    page.mouse.move(0, 0)
+    idle = box.evaluate(look)
+    # Under the pointer, anywhere on its label, its border darkens: the ring is the keyboard focus's alone.
+    label.hover()
+    until(lambda: box.evaluate("(it) => it.matches(':hover')"))
+    hovered = box.evaluate(look)
+    assert hovered[0] == "none"
+    assert hovered[1] != idle[1]
+    # Ticked, it is filled with the green of what is done, its border with it.
+    box.check()
+    ink = page.evaluate(
+        "() => { const probe = document.body.appendChild(document.createElement('i'));"
+        " probe.style.color = 'var(--add-ink)'; const color = getComputedStyle(probe).color;"
+        " probe.remove(); return color; }"
+    )
+    ticked = box.evaluate(look)
+    assert ticked[0] == "none"
+    assert ticked[1] == ticked[2] == ink
+    box.uncheck()
+
+
 def test_the_path_box_lists_what_it_matches_for_picking_by_name(page):
     page.set_viewport_size({"width": 1200, "height": 600})
     page.locator("#q").click()
