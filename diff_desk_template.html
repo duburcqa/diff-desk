@@ -4502,14 +4502,15 @@
     if (note.pending || !notes.live) return "";
     // A note never goes: it is written for this side of the desk, so it is no part of what a thread owes.
     const said = (note.replies || []).filter((answer) => !answer.whisper && answer.github !== "posted").length;
+    const spoken = [note, ...(note.replies || []).filter((answer) => !answer.whisper)];
     const owes = [];
     if (note.github !== "posted") owes.push("the remark");
     if (said) owes.push(`${said} repl${said === 1 ? "y" : "ies"}`);
+    // What was reworded here since the pull request was given it, which a send rewrites there.
+    const reworded = spoken.filter((item) => item.editedAfterPost).length;
+    if (reworded) owes.push(`${reworded} rewording${reworded === 1 ? "" : "s"}`);
     if (note.state === "resolved" && note.prResolve !== "done") owes.push("its resolution");
-    const reacted = [note, ...(note.replies || []).filter((answer) => !answer.whisper)].reduce(
-      (count, item) => count + Object.keys(item.reactOwed || {}).length,
-      0,
-    );
+    const reacted = spoken.reduce((count, item) => count + Object.keys(item.reactOwed || {}).length, 0);
     if (reacted) owes.push(`${reacted} reaction${reacted === 1 ? "" : "s"}`);
     return owes.join(" and ");
   }
@@ -6238,8 +6239,9 @@
     }
     if (!note.pending && note.editedAfterPost) {
       const mark = document.createElement("span");
-      mark.className = "mark outdated";
-      mark.textContent = "rewritten after posting";
+      mark.className = `mark ${note.editError ? "failed" : "outdated"}`;
+      mark.textContent = "rewording not sent";
+      mark.dataset.tip = note.editError || "The pull request holds the earlier wording until this thread is sent";
       tools.append(mark);
     }
     // Deleted on another device that had not seen what was said here meanwhile, so it was kept (see `peer.merged`).
@@ -6433,8 +6435,9 @@
       }
       if (answer.editedAfterPost) {
         const mark = document.createElement("span");
-        mark.className = "mark outdated";
-        mark.textContent = "rewritten after posting";
+        mark.className = `mark ${answer.editError ? "failed" : "outdated"}`;
+        mark.textContent = "rewording not sent";
+        mark.dataset.tip = answer.editError || "The pull request holds the earlier wording until this thread is sent";
         said.append(mark);
       }
       // The last of what stands on one comment is what can go, note or reply alike: forgetting one further up would
