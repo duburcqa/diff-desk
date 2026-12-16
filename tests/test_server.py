@@ -780,6 +780,34 @@ def test_a_comment_written_before_its_repository_was_renamed_is_still_sent(desk)
     assert sent["ok"] and sent["sent"] == 1
 
 
+def test_a_comment_written_before_its_branch_had_a_pull_request_is_still_sent(desk):
+    # The page files a comment under the review it shows, the branch name while the branch has no pull request.
+    written = desk.post(
+        "/comments",
+        {
+            "comments": [
+                {
+                    "branch": "feature",
+                    "review": "feature",
+                    "path": "sample.py",
+                    "line": 27,
+                    "side": "new",
+                    "text": "early",
+                }
+            ]
+        },
+    )
+    seq = written["seqs"][0]
+    assert {row["seq"]: row for row in desk.get("/comments")}[seq]["review"] == "feature"
+
+    # Once the branch has one, the page names the pull request as its review, and sending the thread still finds it.
+    desk.github_answers(out=json.dumps({"html_url": "https://github.com/someone/somewhere/pull/16#review-1"}))
+    order = {"repo": "someone/somewhere", "pr": 16, "branch": "feature", "review": "#16", "seq": [seq]}
+    sent = desk.post("/publish", order)
+    assert sent["ok"] and sent["sent"] == 1
+    assert {row["seq"]: row for row in desk.get("/comments")}[seq]["github"] == "posted"
+
+
 def test_a_resolution_that_has_not_been_sent_stays_local_across_a_sync(desk):
     made = desk.post(
         "/comments",

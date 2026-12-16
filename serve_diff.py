@@ -1243,16 +1243,16 @@ def under_review(row, order):
     """
     if row.get("prRepo") or row.get("prNumber"):
         return same_repo(row.get("prRepo"), order.get("repo")) and row.get("prNumber") == order.get("pr")
-    if row.get("review") and order.get("review"):
-        return row["review"] == order["review"]
-    # A comment written before a review was named this way is placed by the ref it was written on. A request naming no
-    # ref at all is asking about everything it can reach, which is what a bare repository and number mean.
+    # A request naming no ref at all asks about everything it can reach, as a bare repository and number do.
     named = {name for name in (order.get("branch"), order.get("review")) if name}
     if not named:
         return True
     if order.get("pr"):
         named |= {f"refs/diffdesk/pull/{order['pr']}", f"#{order['pr']}"}
-    return row.get("branch") in named
+    # Placed as the page places it: by the review it was written under, or by the ref it was written on. A remark
+    # written on a branch before it had a pull request is filed under the branch name, while the page names the pull
+    # request as the review once the branch has one, so the ref ties the two.
+    return (row.get("review") is not None and row["review"] == order.get("review")) or row.get("branch") in named
 
 
 def settle(row, landed, incoming, resolved, stamps=()):
