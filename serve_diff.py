@@ -474,8 +474,8 @@ def wordings(item):
     """Every body one remark or reply may stand under on the pull request: what it says now, and each wording it was
     edited from.
 
-    Rewording is never carried to the pull request, so the copy there keeps the wording it was sent with. Matching on
-    the current wording alone would read that copy as somebody else's word, brought back beside the reworded one.
+    The copy there keeps the wording it was sent with until the reader sends the thread again. Matching on the current
+    wording alone would read that copy as somebody else's word, brought back beside the reworded one.
     """
     return {spoken_as(item)} | {spoken_as(earlier) for earlier in item.get("edits") or ()}
 
@@ -723,7 +723,8 @@ class Sent(NamedTuple):
 
 def owes_there(row):
     """Whether a thread may still have something of this desk's to carry: a reply the pull request has not been told,
-    or a resolution made here. A whisper is written for this side of the desk and is no part of what a thread owes.
+    a remark or reply reworded since it was posted, or a resolution made here. A whisper is written for this side of
+    the desk and is no part of what a thread owes.
 
     Asked before the pull request is read, so a remark with nothing written under it costs no look at the threads and
     cannot be held to have failed for want of one. It answers on what is written here alone, and errs towards looking:
@@ -732,7 +733,7 @@ def owes_there(row):
     """
     if any(not answer.get("whisper") and answer.get("github") != "posted" for answer in row.get("replies") or ()):
         return True
-    return row.get("state") == "resolved" or bool(reactions_owed(row))
+    return row.get("state") == "resolved" or bool(reactions_owed(row)) or bool(rewordings_owed(row))
 
 
 def thread_of(threads, note):
@@ -829,6 +830,63 @@ def settle_reactions(row, reacted):
             item.pop("reactOwed", None)
 
 
+def rewordings_owed(row):
+    """Each remark or reply of a thread reworded here since the pull request was given it, by its place: None for the
+    remark, else the reply's index.
+
+    Only `_edit` marks one, and it refuses to reword somebody else's word, so what is rewritten on the pull request is
+    only ever this desk's own or the reader's.
+    """
+    items = [(None, row), *enumerate(row.get("replies") or [])]
+    return [(index, item) for index, item in items if item.get("editedAfterPost") and not item.get("whisper")]
+
+
+def rewording(row, thread):
+    """What a send owes the pull request for the comments of one thread reworded here: by place, the comment there and
+    the wording it is to take, or no comment where the thread holds none of it.
+
+    Read after `heard_again`, which finds each reply on the thread under any of its wordings. The remark is the comment
+    that opened the thread.
+    """
+    said = thread["comments"]["nodes"]
+    return [
+        (index, said[0]["databaseId"] if index is None else item.get("prComment"), spoken_as(item))
+        for index, item in rewordings_owed(row)
+    ]
+
+
+def reword_there(repo, comment, text):
+    """Rewrite one review comment of a pull request to the wording given. Says whether it went, and why it did not."""
+    if not comment:
+        return False, NOWHERE
+    where = f"/repos/{repo}/pulls/comments/{comment}"
+    # Asking twice sets the same wording twice, so a stumble is asked again whatever it was.
+    done = gen_diff_data.gh("api", "-X", "PATCH", where, "-f", f"body={text}", repeatable=True)
+    if done.returncode != 0:
+        trouble = gen_diff_data.failure_of(done)[:300]
+        print(f"REWORD REFUSED {trouble}", flush=True)
+        return False, trouble
+    return True, ""
+
+
+def settle_rewording(row, reworded):
+    """Write onto one thread what became of the wordings a send carried: a remark or reply whose wording landed is no
+    longer owed, and one refused keeps the reason beside its mark.
+
+    A comment reworded again while the send was out still owes the wording it now has.
+    """
+    for index, text, (went, trouble) in reworded:
+        replies = row.get("replies") or []
+        if index is not None and not 0 <= index < len(replies):
+            continue
+        item = row if index is None else replies[index]
+        if not went:
+            item["editError"] = trouble
+        elif spoken_as(item) == text:
+            item.pop("editedAfterPost", None)
+            item.pop("editError", None)
+
+
 def owed_by(row, thread, going):
     """What a send owes the pull request for one thread: those replies, and its resolution when it is closed here."""
     said = thread["comments"]["nodes"]
@@ -852,11 +910,14 @@ def sent_out(wanted, answers):
 
 
 def note_trouble(row, trouble):
-    """Say on the comment why a send did not land: on the replies it would have carried, and on its resolution."""
+    """Say on the comment why a send did not land: on the replies and wordings it would have carried, and on its
+    resolution."""
     for answer in row["replies"]:
         if not answer.get("whisper") and answer["github"] != "posted":
             answer["github"] = "failed"
             answer["error"] = trouble
+    for _, item in rewordings_owed(row):
+        item["editError"] = trouble
     if row.get("state") == "resolved":
         row["prResolve"] = "failed"
         row["prResolveError"] = trouble
@@ -3423,10 +3484,11 @@ class Handler(BaseHTTPRequestHandler):
                 # rewording a comment from the command line asks for.
                 if "images" in order:
                     said["images"] = carried(order)
-                # Rewriting is never carried to the pull request, so its copy is marked as having been moved on from.
+                # The pull request keeps the earlier wording until the thread is sent again, which rewrites it there.
                 landed = (said["github"] if index is not None else found.get("github")) == "posted"
                 if landed:
                     said["editedAfterPost"] = True
+                    said.pop("editError", None)
                 touched(rows, found, self.author)
         if refused is not None:
             self._json({"ok": False, "error": refused})
@@ -3815,14 +3877,15 @@ class Handler(BaseHTTPRequestHandler):
         return landed, url, error, missed
 
     def _carry_threads(self, order, carrying):
-        """Carry out what these threads owe the pull request: the replies it does not hold, and their resolutions.
+        """Carry out what these threads owe the pull request: the replies it does not hold, the wordings of what was
+        reworded here since it went, and their resolutions.
 
         Every thread is read in one look at the pull request, and what they owe is asked for as `carry_out` says.
         """
         if not carrying:
             return 0, 0, ""
         reviewed, trouble = review_threads(order["repo"], order["pr"])
-        owing, plans, reacting = [], [], []
+        owing, plans, reacting, rewriting = [], [], [], []
         for row in carrying:
             thread = None if reviewed is None else thread_of(reviewed.threads, row)
             if thread is None:
@@ -3841,7 +3904,13 @@ class Handler(BaseHTTPRequestHandler):
             plans.append((row["seq"], thread, going, len(owing), len(asked)))
             owing.extend(asked)
             reacting.extend((row, index) for index, _ in reactions_owed(row))
+            rewriting.extend((row["seq"], *owed) for owed in rewording(row, thread))
         answers = carry_out(order["repo"], order["pr"], owing)
+        reworded = {}
+        for seq, index, comment, text in rewriting:
+            went = reword_there(order["repo"], comment, text)
+            reworded.setdefault(seq, []).append((index, text, went))
+            trouble = trouble or went[1]
         reacted, trouble = self._carry_reactions(order, reacting, trouble)
         replies, resolved = 0, 0
         with changing() as fresh:
@@ -3854,6 +3923,7 @@ class Handler(BaseHTTPRequestHandler):
                     if held["seq"] == seq:
                         heard_again(held, thread)
                         settle_sent(held, thread, going, step)
+                        settle_rewording(held, reworded.get(seq) or [])
                         settle_reactions(held, reacted.get(seq) or {})
                         touched(fresh, held, DESK)
         if replies or resolved:

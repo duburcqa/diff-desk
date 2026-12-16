@@ -891,11 +891,13 @@ def test_a_send_says_so_when_the_thread_is_nowhere_to_be_found(desk):
 
     # Sending it there is where it comes out: the reader asked for something to happen, so they are told it did not.
     desk.post("/reply", {"seq": seq, "text": "into thin air"}, agent=AGENT)
+    assert desk.post("/edit", {"seq": seq, "text": "vanished thread, reworded"})["ok"]
     desk.github_answers(rules=[{"match": "reviewThreads", "out": json.dumps(empty)}])
     outcome = desk.post("/publish", {"seq": [seq], "repo": "someone/somewhere", "pr": 9})
     assert outcome["ok"] is False
     row = {row["seq"]: row for row in desk.get("/comments")}[seq]
     assert "could not be found" in row["prResolveError"]
+    assert "could not be found" in row["editError"]
     assert row["replies"][0]["github"] == "failed"
 
 
@@ -1284,6 +1286,95 @@ def test_a_sync_brings_replies_back_and_a_send_carries_ours_out(desk):
     assert desk.post("/edit", {"seq": seq, "text": "worth syncing, reworded"})["ok"] is True
     synced = desk.post("/sync", {"repo": "someone/somewhere", "pr": 4})
     assert (synced["brought"], synced["took"]) == (0, 0)
+
+
+def test_a_send_rewrites_on_the_pull_request_what_was_reworded_here(desk):
+    seq = desk.post(
+        "/comments",
+        {
+            "comments": [
+                {"branch": "feature", "path": "sample.py", "line": 18, "side": "new", "text": "worth rewording"}
+            ],
+            "github": True,
+        },
+    )["seqs"][0]
+    desk.github_answers(out=json.dumps({"html_url": "https://github.com/x/y/pull/4#review-1"}))
+    assert desk.post("/publish", {"repo": "someone/somewhere", "pr": 4, "seq": [seq]})["ok"]
+    desk.post("/reply", {"seq": seq, "text": "answered here"}, agent=AGENT)
+
+    def node(number, body, login):
+        return {"databaseId": number, "body": body, "path": "sample.py", "author": {"login": login}}
+
+    ours = {"id": "T_ours", "isResolved": False, "comments": {"nodes": [node(501, "worth rewording", "duburcqa")]}}
+    theirs = {
+        "id": "T_theirs",
+        "isResolved": False,
+        "path": "sample.py",
+        "line": 19,
+        "startLine": None,
+        "originalLine": 19,
+        "originalStartLine": None,
+        "diffSide": "RIGHT",
+        "comments": {"nodes": [node(601, "a remark written there", "someone")]},
+    }
+    threads = {"data": {"repository": {"pullRequest": {"reviewThreads": {"nodes": [ours, theirs]}}}}}
+
+    def answering(*rules):
+        desk.github_answers(rules=[{"match": "reviewThreads", "out": json.dumps(threads)}, *rules])
+
+    answering({"match": "/comments/501/replies", "out": json.dumps({"id": 502})})
+    assert desk.post("/publish", {"seq": [seq], "repo": "someone/somewhere", "pr": 4})["replies"] == 1
+    ours["comments"]["nodes"].append(node(502, "answered here", "duburcqa"))
+    ours["comments"]["nodes"].append(node(503, "said on the PR", "someone"))
+    answering()
+    assert desk.post("/sync", {"repo": "someone/somewhere", "pr": 4})["took"] == 1
+    brought = next(row for row in desk.get("/comments") if row["text"] == "a remark written there")["seq"]
+
+    # Reworded once on the pull request, the remark and the reply are owed to it again, and the reply someone else
+    # wrote there stays theirs.
+    assert desk.post("/edit", {"seq": seq, "text": "worth rewording, better"})["ok"]
+    assert desk.post("/edit", {"seq": seq, "reply": 0, "text": "answered here, better"})["ok"]
+    assert desk.post("/edit", {"seq": seq, "reply": 1, "text": "words in their mouth"})["ok"] is False
+    assert desk.post("/edit", {"seq": brought, "text": "words in their mouth"})["ok"] is False
+    desk.post("/reply", {"seq": brought, "text": "answering their remark"}, agent=AGENT)
+
+    # A rewording GitHub refuses is still owed, with GitHub's reason beside it, and the one that went is not.
+    answering(
+        {"match": "PATCH /repos/someone/somewhere/pulls/comments/501", "code": 1, "err": "gh: Not Found (HTTP 404)"},
+        {"match": "/comments/601/replies", "out": json.dumps({"id": 602})},
+    )
+    before = len(desk.github_calls())
+    sent = desk.post("/publish", {"seq": [seq, brought], "repo": "someone/somewhere", "pr": 4})
+    assert (sent["ok"], sent["replies"]) == (False, 1)
+    assert "HTTP 404" in sent["error"]
+    rewritten = [call for call in desk.github_calls()[before:] if "PATCH" in call]
+    assert any("comments/502 -f body=answered here, better" in call for call in rewritten)
+    # Only this desk's own words are ever rewritten there.
+    assert not any(f"comments/{number} " in call for call in rewritten for number in (503, 601))
+    row = {row["seq"]: row for row in desk.get("/comments")}[seq]
+    assert (row["github"], row["editedAfterPost"], "HTTP 404" in row["editError"]) == ("posted", True, True)
+    assert "editedAfterPost" not in row["replies"][0]
+
+    # Sent again, the remark takes its new wording there, and the thread owes nothing more.
+    answering()
+    before = len(desk.github_calls())
+    assert desk.post("/publish", {"seq": [seq], "repo": "someone/somewhere", "pr": 4})["ok"]
+    rewritten = [call for call in desk.github_calls()[before:] if "PATCH" in call]
+    assert rewritten == [next(call for call in rewritten if "comments/501 -f body=worth rewording, better" in call)]
+    row = {row["seq"]: row for row in desk.get("/comments")}[seq]
+    assert "editedAfterPost" not in row and "editError" not in row
+
+    # The pull request now holds the new wordings, under which a sync and a send still find the thread as this desk's.
+    ours["comments"]["nodes"][0]["body"] = "worth rewording, better"
+    ours["comments"]["nodes"][1]["body"] = "answered here, better"
+    answering()
+    synced = desk.post("/sync", {"repo": "someone/somewhere", "pr": 4})
+    assert (synced["brought"], synced["took"]) == (0, 0)
+    desk.post("/reply", {"seq": seq, "text": "one more"}, agent=AGENT)
+    answering({"match": "/comments/501/replies", "out": json.dumps({"id": 504})})
+    assert desk.post("/publish", {"seq": [seq], "repo": "someone/somewhere", "pr": 4})["replies"] == 1
+    replies = {row["seq"]: row for row in desk.get("/comments")}[seq]["replies"]
+    assert [reply["text"] for reply in replies] == ["answered here, better", "said on the PR", "one more"]
 
 
 def test_a_comment_github_rejects_is_kept_and_not_retried(desk):

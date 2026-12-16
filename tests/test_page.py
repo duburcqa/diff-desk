@@ -5175,6 +5175,13 @@ def test_a_thread_says_what_it_owes_the_pull_request_and_sends_it_when_asked(pag
         row = {row["seq"]: row for row in desk.get("/comments")}[made]
         assert (row["github"], row["replies"][0]["github"]) == ("posted", "posted")
         assert (row["replies"][1]["whisper"], row["replies"][1]["github"]) == (True, "none")
+
+        # A reply reworded once it is on the pull request owes the thread again, and the button says what it carries.
+        assert desk.post("/edit", {"seq": made, "reply": 0, "text": "answered here, better"})["ok"]
+        page.reload(wait_until="load")
+        resend = page.locator(f"#note-{made} .actions button.ghost").filter(has_text="Sync").first
+        assert resend.get_attribute("data-tip") == "Send 1 rewording to PR #41"
+        assert page.locator(f"#note-{made} .line.reply:not(.aside) .mark.outdated").inner_text() == "rewording not sent"
     finally:
         gen_diff_data.run(desk.repo, "remote", "remove", "origin")
         desk.github_answers(code=1, err="gh: Not Found (HTTP 404)")
